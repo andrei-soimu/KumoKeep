@@ -12,6 +12,7 @@ Bitwarden clients), in one lightweight Go binary. Design and decisions:
 | `server/` | Go backend (`kumokeep` binary) |
 | `web/` | SvelteKit web app, embedded into the binary |
 | `mobile/` | Flutter app (planned) |
+| `desktop/` | Linux sync client: daemon + tray app (planned) |
 | `api/openapi.yaml` | API contract |
 | `deploy/` | Dockerfile, Caddyfile |
 

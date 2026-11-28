@@ -2,7 +2,7 @@
 
 KumoKeep is a small, self-hosted, multi-user personal cloud with four features:
 **files**, **notes**, **photos** and a **password manager**. It is exposed to the
-internet and has a mobile app.
+internet and has a mobile app and a Linux desktop sync client.
 
 This document records the decisions and the reasons behind them. When a decision
 changes, update this file in the same change.
@@ -30,9 +30,10 @@ changes, update this file in the same change.
 │                  kumokeep (one Go binary)                  │
 │                                                            │
 │  /            embedded SvelteKit web app (static files)    │
-│  /api/v1      KumoKeep JSON API (OpenAPI)  ◄── web, mobile │
-│  /dav         WebDAV for files             ◄── desktop sync│
-│  /uploads     tus resumable uploads        ◄── mobile photos│
+│  /api/v1      KumoKeep JSON API (OpenAPI)  ◄── web, mobile,│
+│  /api/v1/sync   change journal + sync API       desktop    │
+│  /uploads     tus resumable uploads        ◄── mobile, desktop│
+│  /dav         WebDAV for files             ◄── other clients│
 │  /vault/...   Bitwarden-compatible API     ◄── Bitwarden apps│
 │                                                            │
 │  background job workers (thumbnails, EXIF, cleanup)        │
@@ -50,8 +51,9 @@ Clients:
 |---|---|---|
 | Web app (SvelteKit) | Everything except vault autofill | `/api/v1`, `/uploads` |
 | KumoKeep mobile app (Flutter) | Photos (auto-upload), notes, files | `/api/v1`, `/uploads` |
+| KumoKeep desktop client (Linux) | Two-way folder sync of files, notes and photos; encrypted vault backups | `/api/v1`, `/api/v1/sync`, `/uploads` |
 | Official Bitwarden apps and extensions | Passwords and autofill | `/vault/*` |
-| Any WebDAV client (OS file managers, rclone) | File sync | `/dav` |
+| Any WebDAV client (OS file managers, rclone) | Browsing and simple sync | `/dav` |
 
 ## Tech stack
 
@@ -69,6 +71,8 @@ Clients:
 | Video thumbnails | `ffmpeg` (optional external binary) | Only if installed. |
 | Web frontend | **SvelteKit** with `adapter-static`, TypeScript | Small bundles, no Node server in production. Built files embedded with `go:embed`. |
 | Mobile app | **Flutter** (Dart) | One codebase for iOS and Android. `photo_manager` + `workmanager` for background photo upload. |
+| Desktop client | **Go** sync daemon + **Wails** tray/window app (Svelte UI, system WebKitGTK) | Shares the language with the server; the UI reuses web components; no bundled browser. Linux first. |
+| Localisation | **Paraglide JS** (web, desktop UI), **go-i18n** (Go), Flutter **gen-l10n** (mobile) | English + Italian. See [Localisation](#localisation). |
 | Reverse proxy | **Caddy** | Automatic HTTPS. |
 | Backups | **Litestream** (SQLite) + restic (files) | Continuous, point-in-time restore. |
 | Container | Distroless image | No shell, no package manager: small attack surface. |
@@ -97,13 +101,20 @@ KumoKeep/
 │       ├── auth/             # password hashing, tokens, sessions, middleware
 │       ├── httpserver/       # router, middleware, JSON helpers
 │       ├── web/              # embedded web app build (web/build → web/dist)
-│       ├── files/            # (planned) storage, WebDAV
-│       ├── notes/            # (planned)
-│       ├── photos/           # (planned) library, thumbnails, EXIF
+│       ├── files/            # (planned) storage, node index, WebDAV
+│       ├── sync/             # (planned) change journal, sync API
+│       ├── notes/            # (planned) Markdown index + search over Notes/
+│       ├── photos/           # (planned) library over Photos/, thumbnails, EXIF
 │       ├── vault/            # (planned) Bitwarden-compatible API
 │       └── jobs/             # (planned) SQLite-backed job queue
 ├── web/                      # SvelteKit app
 ├── mobile/                   # Flutter app
+├── desktop/                  # (planned) Go module: github.com/andrei-soimu/KumoKeep/desktop
+│   ├── cmd/kumokeep-sync/    # headless sync daemon (systemd user service)
+│   ├── cmd/kumokeep-desktop/ # Wails tray + window app, talks to the daemon
+│   ├── internal/syncengine/  # sync algorithm, local state DB, watcher
+│   ├── internal/api/         # API client generated from api/openapi.yaml
+│   └── ui/                   # Svelte UI for the Wails app
 ├── deploy/                   # Dockerfile, Caddyfile, example config
 └── docs/
 ```
@@ -112,9 +123,12 @@ KumoKeep/
 
 ```
 $KUMOKEEP_DATA_DIR/
-├── kumokeep.db               # SQLite: users, sessions, metadata, notes, vault
+├── kumokeep.db               # SQLite: users, sessions, file index, change journal,
+│                             #         notes search index, vault
 ├── users/<user-uuid>/
 │   ├── files/                # the user's files, as plain files
+│   │   ├── Notes/            #   notes: Markdown files (the Notes app's folder)
+│   │   └── Photos/           #   photos: images and videos (the Photos app's folder)
 │   └── .trash/
 ├── cache/thumbnails/<user-uuid>/...
 └── uploads/                  # in-progress tus uploads
@@ -124,14 +138,21 @@ $KUMOKEEP_DATA_DIR/
   usernames can't be used for path tricks.
 - All file access goes through `os.Root` (Go 1.24+), which makes it impossible
   to escape a user's directory via `..` or symlinks.
-- File metadata (size, hash, MIME type, photo EXIF) is indexed in SQLite. The
-  filesystem is the source of truth for file contents; a rescan rebuilds the index.
+- **Everything is a file.** A note is a Markdown file under `Notes/`, a photo is
+  an image or video under `Photos/`. The Notes and Photos apps are views with
+  their own indexes on top of those folders, so one storage layer, one sync
+  engine and one backup cover all three.
+- File metadata (size, SHA-256, MIME type, version, photo EXIF) is indexed in
+  SQLite. The filesystem is the source of truth for file contents; a rescan
+  rebuilds the index and records any changes made outside KumoKeep in the
+  change journal.
 - Disk encryption (LUKS) protects data at rest. The app does not encrypt files
   itself, except the vault (end-to-end, see below).
 
 ## Users and authorization
 
-- **Multi-user** with two roles: `admin` and `user`. Per-user storage quotas.
+- **Multi-user** with two roles: `admin` and `user`. Per-user storage quotas and
+  language preference (`locale`).
 - **Registration by invitation only.** An admin creates an invite link (random
   token, expiry, optional email). The first admin is created with
   `kumokeep admin create`.
@@ -147,6 +168,7 @@ $KUMOKEEP_DATA_DIR/
 |---|---|
 | Web app | Session cookie `__Host-kk_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`). 30-day sliding expiry. |
 | Mobile app | Short-lived access token (15 min) + rotating refresh token (30 days), both opaque. Stored in Keychain / Android Keystore. Reuse of an old refresh token revokes the whole device session. |
+| Desktop client | Approved from the browser (see [Desktop login](#desktop-login)), then the same access + rotating refresh tokens as mobile, stored in the Secret Service keyring. |
 | WebDAV clients | Per-device **app passwords** (HTTP Basic over TLS). Cannot log into the web app. |
 | Bitwarden apps | The Bitwarden protocol's own login, against a **separate master password**. See below. |
 
@@ -183,6 +205,81 @@ $KUMOKEEP_DATA_DIR/
 - An **audit log** records security events: logins, failures, 2FA changes,
   invites, admin actions, device revocations.
 
+## Localisation
+
+Supported languages: **English** (`en`, source language and fallback) and
+**Italian** (`it`). Adding a language means adding one catalog file per client;
+no code changes.
+
+### Principles
+
+- **English is the source.** Every string is written in English first; other
+  languages translate from it. A missing translation falls back to English, and
+  CI fails if a catalog is missing keys or has extra ones.
+- **Keys are stable identifiers** (`files.upload.button`), never the English text,
+  so fixing English wording doesn't invalidate translations.
+- **Plurals and parameters use ICU-style messages** (`{count, plural, one {# elemento} other {# elementi}}`),
+  never string concatenation, because word order and plural rules differ between languages.
+- **Dates, numbers and sizes** are formatted by the platform's locale APIs
+  (`Intl` in the browser, `intl` in Flutter, `golang.org/x/text` in Go), never by hand.
+  Italian uses `1.234,5` and `28/11/2026`.
+- **Data is never translated.** Folder names on disk stay `Notes/` and `Photos/`
+  in every language (the UI shows them as "Note" and "Foto"), so paths, sync and
+  the API don't depend on anyone's language. Conflict-copy filenames also use one
+  fixed format so every client can recognise them.
+
+### Choosing the language
+
+1. The user's saved preference (`users.locale`, set in account settings).
+2. Otherwise, the best match from the browser's or device's languages
+   (`Accept-Language`, `navigator.languages`, the OS locale, `LANG` on Linux).
+3. Otherwise, English.
+
+The preference is stored on the server, so it follows the user across web,
+mobile and desktop. The login and registration pages, shown before the server
+knows who the user is, use step 2 and offer a language switcher.
+
+### Per component
+
+| Component | Library | Catalogs |
+|---|---|---|
+| Web app | **Paraglide JS** (inlang): compiled, type-safe message functions; only used messages end up in the bundle | `web/messages/{en,it}.json` |
+| Desktop UI (Wails) | Paraglide JS, same setup as the web app | `desktop/ui/messages/{en,it}.json` |
+| Desktop daemon (tray notifications, CLI) | **go-i18n** with catalogs embedded via `go:embed`; language from `LANG` / `LC_MESSAGES` | `desktop/internal/i18n/{en,it}.toml` |
+| Server (invite and notification emails, later) | go-i18n, using the recipient's `users.locale` | `server/internal/i18n/{en,it}.toml` |
+| Mobile app | Flutter `gen-l10n` (official, ARB files) | `mobile/lib/l10n/app_{en,it}.arb` |
+| Vault | Not ours: the Bitwarden apps have their own translations, Italian included | |
+
+Each client has its own catalog in its platform's native format. Sharing one
+catalog across Svelte, Go and Flutter would need conversion tooling that isn't
+worth it at this size; the CI key check keeps them consistent.
+
+### API errors
+
+The API never returns text for users to read. Errors carry a stable machine
+`error` code and, where needed, the field and parameters; clients turn those
+into translated messages:
+
+```json
+{ "error": "password_too_short", "message": "password must be at least 12 characters",
+  "field": "password", "params": { "min": 12 } }
+```
+
+`message` is English, for developers and logs only. Generic codes such as
+`invalid_input` are split into specific ones (`invalid_username`,
+`invalid_email`, `password_too_short`, ...), each documented in `api/openapi.yaml`.
+
+### Other details
+
+- **Search:** the notes FTS5 index uses the `unicode61 remove_diacritics 2`
+  tokenizer, so `citta` finds `città` and accents don't break search.
+- **Sorting:** file and note names are sorted by locale-aware collation
+  (`Intl.Collator`, `golang.org/x/text/collate`), so accented names sort where
+  Italian readers expect them.
+- **Desktop defaults:** the suggested local photo folder uses the XDG Pictures
+  directory (`xdg-user-dir PICTURES`), which is already localised, e.g. `~/Immagini`.
+- **HTML `lang`** is set to the active language for screen readers and hyphenation.
+
 ## Features
 
 ### Files
@@ -194,18 +291,27 @@ $KUMOKEEP_DATA_DIR/
 
 ### Notes
 
-- Markdown notes with folders and tags, stored in SQLite with full-text search (FTS5).
-- Edited from the web app and the mobile app (offline-first on mobile, synced
-  with per-note revision numbers; conflicts keep both versions).
+- A note is a **Markdown file** under `Notes/`; subfolders are notebooks. Tags
+  and other metadata live in optional YAML front matter (`tags: [work, ideas]`).
+  Images go next to the note or in an `attachments/` subfolder and are linked
+  with relative paths, so notes render correctly in any Markdown editor.
+- The server keeps an SQLite **FTS5 index** of titles, tags and text, updated
+  from the change journal and rebuildable from the files.
+- Edited in the web app, the mobile app (offline-first) and **any local editor**
+  via the desktop client, which syncs `Notes/` to a local folder. All of them go
+  through the sync API, so concurrent edits produce conflict copies, never lost text.
 - Not end-to-end encrypted, so server-side search works. An optional end-to-end
   "locked note" may be added later.
 
 ### Photos
 
-- A timeline and albums view over image and video files in the user's storage.
-  A photo is a file; the photos feature adds an index on top.
-- Mobile auto-upload via tus into `files/Photos/<year>/<month>/`, deduplicated by
+- A timeline and albums view over image and video files under `Photos/`.
+  A photo is a file; the photos feature adds an index on top. Albums are stored
+  in SQLite and reference files, so they don't duplicate data.
+- Mobile auto-upload via tus into `Photos/<year>/<month>/`, deduplicated by
   content hash.
+- The desktop client syncs `Photos/` **two-way** to a local folder, like any other
+  folder. Thumbnails and the photo index are server-side only and never synced.
 - Background jobs extract EXIF (date taken, GPS, camera), generate thumbnails in
   two sizes (WebP), and video poster frames if `ffmpeg` exists.
 - EXIF GPS data is stripped from shared photos by default.
@@ -241,9 +347,170 @@ not publish a spec for third-party servers.
 - Risk: client updates can change the protocol. Track Vaultwarden releases and
   pin a tested client-version range in the docs.
 
+## Sync API
+
+Used by the desktop client and the mobile app (notes, photo upload). WebDAV stays
+for browsing and third-party clients, but it has no change feed, so it isn't the
+basis for reliable two-way sync.
+
+**Server model**
+
+- `nodes` table: one row per file or folder: id (UUID, stable across renames
+  and moves), user, parent, name, kind, size, SHA-256, mtime, `version`
+  (incremented on every change), deleted flag.
+- `changes` table: an append-only journal. Each change gets a monotonically
+  increasing `seq` and records the node, operation (`create`, `update`, `move`,
+  `delete`) and its new metadata. Entries older than 90 days are pruned.
+- All writes (web, WebDAV, sync, mobile upload, rescans of external edits) go
+  through the files package, which updates `nodes` and appends to `changes` in
+  the same transaction.
+
+**Endpoints** (to be added to `api/openapi.yaml`)
+
+| Endpoint | Purpose |
+|---|---|
+| `GET /api/v1/sync/snapshot?path=` | Full listing of a subtree plus the current cursor. Used for the first sync and after a reset. |
+| `GET /api/v1/sync/changes?cursor=&limit=` | Changes after `cursor`, a new cursor and `has_more`. `410 Gone` if the cursor was pruned: the client re-reads the snapshot. |
+| `GET /api/v1/sync/events` | Server-Sent Events stream that only says "something changed". Clients then call `changes`. Avoids polling. |
+| `GET /api/v1/files/{id}/content` | Download, with `Range` support for resuming. |
+| tus `POST /uploads` | Upload content. Metadata: target path, `base_version` (0 for new files), SHA-256, mtime. |
+| `POST /api/v1/files/{id}/move`, `DELETE /api/v1/files/{id}` | Move/rename and delete (to trash), each with `If-Match: <version>`. |
+
+**Optimistic concurrency.** Every write names the version it was based on. If the
+server's version has moved on, the write is rejected with `409 Conflict` and the
+client resolves it (below). The server never merges or overwrites silently.
+
+**Hashes.** SHA-256 of the content lets clients skip uploads of unchanged files,
+detect local renames (same hash, new path) and verify downloads.
+
+## Desktop client (Linux)
+
+Linux only for now; the engine is plain Go, so Windows and macOS can follow.
+
+### Components
+
+```
+┌──────────────────────┐  Unix socket   ┌───────────────────────────┐   HTTPS
+│ kumokeep-desktop     │◄──────────────►│ kumokeep-sync (daemon)    │◄─────────► server
+│ Wails: tray + window │  (JSON-RPC,    │ systemd --user service    │  /api/v1/sync
+│ status, settings,    │   mode 0600)   │ sync engine, watcher,     │  /uploads
+│ conflicts, login     │                │ state DB, vault backups   │
+└──────────────────────┘                └───────────────────────────┘
+```
+
+- **`kumokeep-sync`** does all the work and runs as a systemd user service, so
+  sync continues when the window is closed, starts at login, and also works on a
+  headless machine. It has a CLI for setup and status (`kumokeep-sync status`).
+- **`kumokeep-desktop`** is a thin Wails app: tray icon with status, a window for
+  folder pairs, conflicts, activity and settings. It talks to the daemon over
+  `$XDG_RUNTIME_DIR/kumokeep/sync.sock` (permissions 0600, so only your user).
+- Tray uses StatusNotifierItem: works on KDE and most desktops; GNOME needs the
+  AppIndicator extension. The window works everywhere regardless.
+- Wails on Linux needs cgo, GTK 3 and WebKitGTK 4.1. Use Wails v3 if it is
+  stable when work starts, otherwise v2.
+
+### Folder pairs
+
+The user maps local folders to server folders. Defaults offered on first run:
+
+| Local | Server | |
+|---|---|---|
+| `~/KumoKeep` | `/` (excluding `Notes/` and `Photos/`) | files |
+| `~/Notes` | `/Notes` | notes as Markdown, editable in any editor |
+| `~/Pictures/KumoKeep` | `/Photos` | photos, two-way |
+
+- All pairs are **two-way**. Pairs may not overlap; a pair on a parent folder
+  automatically excludes server folders covered by a more specific pair.
+- Ignore rules: built-in defaults (`*.part`, `*.swp`, `*~`, `.~lock.*`,
+  `.git/`) plus an optional `.kumokeepignore` per pair (gitignore syntax).
+- Symlinks are not followed; they are skipped with a warning.
+
+### Sync engine
+
+- **State DB** (SQLite, `$XDG_STATE_HOME/kumokeep/sync.db`): for each synced
+  file, the path, size, mtime, SHA-256 and server node id/version at the last
+  successful sync, plus the server cursor per pair.
+- **Three-way comparison** of the last synced state against the current local
+  file and the current server node decides each action:
+
+  | Local | Server | Action |
+  |---|---|---|
+  | changed | unchanged | upload with `base_version` |
+  | unchanged | changed | download |
+  | changed | changed, same hash | record as synced |
+  | changed | changed, different hash | **conflict** |
+  | deleted | unchanged | delete on server (to trash) |
+  | unchanged | deleted | delete locally (to `~/.local/share/Trash`) |
+  | deleted | changed | download again (an edit wins over a delete) |
+
+- **Conflicts** keep both versions: the server version keeps the name, the local
+  one is renamed `name (conflict from <hostname> 2026-11-28 14.03).ext` and
+  uploaded too. The app lists conflicts so they can be resolved.
+- **Local changes** are detected with inotify (`fsnotify`, one watch per
+  directory) and a full rescan at startup and every 15 minutes, because inotify
+  events can be dropped. If the inotify watch limit is too low, the app says so
+  and falls back to periodic rescans.
+- **Remote changes** arrive via the SSE stream, then `sync/changes`.
+- **Safe writes:** downloads go to a temporary file in the same folder, are
+  checked against the SHA-256, then atomically renamed into place. A file being
+  written locally is uploaded only once it has been stable for a few seconds.
+- **Mass-delete guard:** if one pass would delete more than 50 files or more than
+  20% of a pair (on either side), sync of that pair pauses and the app asks for
+  confirmation. This protects against an unmounted disk or a mistaken `rm -r`
+  wiping the server, which matters most for two-way photo sync.
+- Deletes in both directions go to a trash (server trash, local XDG trash), so
+  everything is recoverable.
+- Disk space is checked before downloads; large pairs (photos) sync newest first.
+
+### Desktop login
+
+Follows the OAuth pattern for native apps (RFC 8252, loopback redirect + PKCE):
+
+1. The daemon listens on a random `127.0.0.1` port and opens the browser to
+   `https://<host>/devices/authorize` with a PKCE challenge.
+2. The user, logged in to the web app with 2FA, sees the device name and the
+   requested permissions and clicks **Approve**.
+3. The browser is redirected to the loopback port with a one-time code, which the
+   daemon exchanges (with the PKCE verifier) for device tokens.
+
+The KumoKeep password is never typed into the desktop app. Tokens are stored via
+the Secret Service API (GNOME Keyring, KWallet) using `go-keyring`. On machines
+without a keyring, the daemon falls back to a 0600 file and warns about it. The
+device appears on the user's Devices page and can be revoked there.
+
+### Password backups
+
+The server only stores the vault encrypted, so the desktop client can back it up
+without ever knowing the master password.
+
+- **Backup:** daily, the daemon downloads the user's encrypted vault
+  (`GET /api/v1/vault/backup`) and saves it to `$XDG_DATA_HOME/kumokeep/vault-backups/`
+  (0700). It keeps daily copies for 30 days and monthly copies for 12 months.
+  This needs the `vault.backup` permission, which is a separate checkbox at
+  device approval and is recorded in the audit log.
+- **Restore / export:** in the app, the user enters the master password. The
+  client derives the keys and decrypts **locally**, then either exports a
+  Bitwarden-format JSON (password-protected or plain) for import into any
+  Bitwarden-compatible app, or uploads the backup back to the server after a disaster.
+- This needs Bitwarden's client-side key derivation and decryption in Go. It is
+  small but security-critical: it must be tested against vaults created by the
+  official Bitwarden clients, and the decrypted data must never be written to
+  disk except as an explicit export.
+- Day-to-day password use on Linux is the official Bitwarden desktop app and
+  browser extension pointed at `/vault`; the KumoKeep client only does backups.
+
+### Packaging
+
+- AUR package plus a release tarball with a systemd user unit and `.desktop`
+  file. AppImage later.
+- Not Flatpak for now: its sandbox can't freely access arbitrary sync folders.
+- Paths follow XDG: config in `$XDG_CONFIG_HOME/kumokeep/`, state in
+  `$XDG_STATE_HOME/kumokeep/`, data in `$XDG_DATA_HOME/kumokeep/`.
+
 ## Mobile app (Flutter)
 
 - Features: photo auto-upload and timeline, notes (offline-first), file browser.
+- Uses the same sync API as the desktop client for notes and uploads.
 - Passwords are handled by the official Bitwarden app, not this app.
 - Login: username + password (+ 2FA), then device tokens in secure storage.
 - API client generated from `api/openapi.yaml`.
@@ -277,8 +544,19 @@ Environment variables (a config file may be added later):
 
 1. **Foundation:** config, SQLite + migrations, users, invites, sessions, login,
    security middleware, web app shell. *(scaffolded)*
-2. **Files:** storage, web UI, WebDAV, app passwords, share links, quotas.
-3. **Notes:** CRUD, FTS search, mobile sync.
-4. **Photos:** index, jobs, thumbnails, timeline, mobile auto-upload.
-5. **Vault:** Bitwarden-compatible API, in the order above.
-6. **Hardening:** 2FA/passkeys, rate limiting, audit log UI, fuzzing, Docker image.
+   Remaining: **localisation setup**: Paraglide in `web/` with `en` and `it`
+   catalogs and the login page translated, a `users.locale` column and a
+   setting to change it, specific API error codes with `field`/`params`, and the
+   CI catalog key check.
+2. **Files + sync API:** node index, change journal, tus uploads, sync
+   endpoints, device tokens and browser device approval, web UI, WebDAV,
+   app passwords, share links, quotas.
+3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
+   folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
+   AUR package. Notes and photos already sync as plain folders at this point.
+4. **Notes:** Markdown index and FTS search, web editor, mobile offline sync.
+5. **Photos:** index over `Photos/`, jobs, thumbnails, timeline, albums,
+   mobile auto-upload.
+6. **Vault:** Bitwarden-compatible API, in the order above.
+7. **Desktop client v2:** encrypted vault backups, restore and export.
+8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.
