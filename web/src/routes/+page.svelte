@@ -1,11 +1,21 @@
 <script lang="ts">
-	import { api, errorMessage, followUserLocale, LanguageSelect, m, type User } from '#lib';
+	import {
+		api,
+		AppShell,
+		AuthShell,
+		errorMessage,
+		followUserLocale,
+		m,
+		PasswordInput,
+		type User
+	} from '#lib';
 
 	let user = $state<User | null>(null);
 	let loading = $state(true);
 	let login = $state('');
 	let password = $state('');
 	let error = $state('');
+	let submitting = $state(false);
 
 	$effect(() => {
 		api
@@ -21,6 +31,7 @@
 	async function submit(e: SubmitEvent) {
 		e.preventDefault();
 		error = '';
+		submitting = true;
 		try {
 			const u = await api.login(login, password);
 			password = '';
@@ -28,6 +39,8 @@
 			followUserLocale(u);
 		} catch (err) {
 			error = errorMessage(err);
+		} finally {
+			submitting = false;
 		}
 	}
 
@@ -41,32 +54,77 @@
 	<title>KumoKeep</title>
 </svelte:head>
 
-<main>
-	<h1>KumoKeep</h1>
-
-	{#if loading}
-		<p>{m.common_loading()}</p>
-	{:else if user}
-		<p>{m.home_signed_in_as({ username: user.username })}</p>
-		<p>{user.role === 'admin' ? m.home_role_admin() : m.home_role_user()}</p>
-		<button onclick={logout}>{m.logout_button()}</button>
-	{:else}
-		<h2>{m.login_title()}</h2>
-		<form onsubmit={submit}>
-			<label>
-				{m.login_username_label()}
-				<input bind:value={login} autocomplete="username" required />
-			</label>
-			<label>
-				{m.login_password_label()}
-				<input type="password" bind:value={password} autocomplete="current-password" required />
-			</label>
+{#if loading}
+	<p class="loading" aria-live="polite">{m.common_loading()}</p>
+{:else if user}
+	<AppShell {user} onlogout={logout}>
+		<section class="home">
+			<h1>{m.home_welcome({ username: user.username })}</h1>
+			<p>{m.home_intro()}</p>
+		</section>
+	</AppShell>
+{:else}
+	<AuthShell title={m.login_title_long()} subtitle={m.login_subtitle()}>
+		<form class="auth-form" onsubmit={submit}>
+			<div class="field">
+				<label class="field-label" for="login">{m.login_username_label()}</label>
+				<input
+					id="login"
+					class="input"
+					bind:value={login}
+					autocomplete="username"
+					autocapitalize="none"
+					required
+				/>
+			</div>
+			<div class="field">
+				<label class="field-label" for="password">{m.login_password_label()}</label>
+				<PasswordInput
+					id="password"
+					bind:value={password}
+					autocomplete="current-password"
+					required
+				/>
+			</div>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<button type="submit">{m.login_submit()}</button>
+			<button type="submit" class="btn btn-primary btn-lg btn-block" disabled={submitting}>
+				{m.login_submit()}
+			</button>
+			<p class="note">{m.login_invite_note()}</p>
 		</form>
-	{/if}
+	</AuthShell>
+{/if}
 
-	{#if !loading}
-		<footer><LanguageSelect {user} /></footer>
-	{/if}
-</main>
+<style>
+	.loading {
+		min-height: 100vh;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		color: var(--muted);
+	}
+	.home {
+		max-width: 640px;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.home h1 {
+		font-size: 24px;
+		font-weight: 700;
+		letter-spacing: -0.02em;
+	}
+	.home p {
+		color: var(--muted);
+	}
+	.auth-form {
+		display: flex;
+		flex-direction: column;
+		gap: 18px;
+	}
+	.note {
+		font-size: 12px;
+		color: var(--muted);
+		text-align: center;
+	}
+</style>

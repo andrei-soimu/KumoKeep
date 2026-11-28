@@ -1,5 +1,6 @@
 <script lang="ts">
 	import { api, type Locale, type User } from './api';
+	import Icon from './Icon.svelte';
 	import { errorMessage, getLocale, languageName, locales } from './i18n';
 	import { m } from './paraglide/messages.js';
 	import { setLocale } from './paraglide/runtime.js';
@@ -22,7 +23,8 @@
 </script>
 
 <label class="language">
-	{m.settings_language_label()}
+	<Icon name="globe" size={16} />
+	<span class="sr-only">{m.settings_language_label()}</span>
 	<select value={getLocale()} onchange={change}>
 		{#each locales as locale (locale)}
 			<option value={locale} lang={locale}>{languageName(locale)}</option>
@@ -34,11 +36,22 @@
 <style>
 	.language {
 		display: inline-flex;
-		gap: 0.5rem;
+		gap: 8px;
 		align-items: center;
-		font-size: 0.9rem;
+		color: var(--muted);
+		font-size: 13px;
 	}
-	.error {
-		color: #b00020;
+	select {
+		height: 36px;
+		padding: 0 10px;
+		border-radius: var(--radius);
+		border: 1px solid #222831;
+		background: var(--surface);
+		color: var(--text-2);
+		font: 400 13px var(--font);
+		cursor: pointer;
+	}
+	select:hover {
+		border-color: var(--line-hover);
 	}
 </style>
