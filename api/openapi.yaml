@@ -179,7 +179,359 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
 
+
+  /files:
+    get:
+      operationId: resolvePath
+      summary: The file or folder at a path
+      tags: [files]
+      parameters:
+        - { name: path, in: query, schema: { type: string, default: "/" }, example: /Photos/2026 }
+      responses:
+        "200": { $ref: "#/components/responses/Node" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /files/{id}:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: getNode
+      summary: A file or folder
+      tags: [files]
+      responses:
+        "200": { $ref: "#/components/responses/Node" }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: moveNode
+      summary: Rename and/or move a file or folder
+      description: Omitted fields keep their value. Sync clients send `If-Match` with the version they last saw.
+      tags: [files]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                name: { type: string }
+                parent_id: { type: string, format: uuid }
+      responses:
+        "200": { $ref: "#/components/responses/Node" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: trashNode
+      summary: Move a file or folder to the trash
+      tags: [files]
+      parameters: [{ $ref: "#/components/parameters/IfMatch" }]
+      responses:
+        "204": { description: Moved to the trash. }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /files/{id}/children:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: listChildren
+      summary: A folder's contents, folders first
+      tags: [files]
+      responses:
+        "200":
+          description: Children
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [children]
+                properties:
+                  children: { type: array, items: { $ref: "#/components/schemas/Node" } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createFolder
+      summary: Create a folder
+      description: Files are created by uploading (see `/uploads`).
+      tags: [files]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, kind]
+              additionalProperties: false
+              properties:
+                name: { type: string }
+                kind: { type: string, const: dir }
+      responses:
+        "201": { $ref: "#/components/responses/Node" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+
+  /files/{id}/content:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: downloadFile
+      summary: Download a file
+      description: |
+        Supports `Range` and `If-None-Match` (the ETag is the quoted SHA-256).
+        Always served as an attachment with a sandboxing CSP: user content is
+        never rendered on the app's origin.
+      tags: [files]
+      responses:
+        "200":
+          description: File content
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "206": { description: Partial content }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /trash:
+    get:
+      operationId: listTrash
+      summary: Trashed items, newest first
+      description: Items are purged permanently 30 days after being trashed.
+      tags: [files]
+      responses:
+        "200":
+          description: Trash
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/TrashItem" } }
+
+  /trash/{id}/restore:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    post:
+      operationId: restoreNode
+      summary: Restore a trashed item
+      description: Back to its folder, or to the root if that folder is gone. A taken name gets a number, e.g. `report (2).pdf`.
+      tags: [files]
+      responses:
+        "200": { $ref: "#/components/responses/Node" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /trash/{id}:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    delete:
+      operationId: purgeNode
+      summary: Permanently delete a trashed item
+      tags: [files]
+      responses:
+        "204": { description: Deleted permanently. }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /usage:
+    get:
+      operationId: getUsage
+      summary: Storage used (including the trash) and the quota
+      tags: [files]
+      responses:
+        "200":
+          description: Usage
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [used_bytes, quota_bytes]
+                properties:
+                  used_bytes: { type: integer, format: int64 }
+                  quota_bytes: { type: [integer, "null"], format: int64, description: "null means unlimited" }
+
+  /sync/snapshot:
+    get:
+      operationId: syncSnapshot
+      summary: List a subtree, for the first sync of a folder
+      description: |
+        Returns the live subtree rooted at `path` (or `id`), including the
+        root of the subtree, in pages ordered by id. `cursor` is taken before
+        the first page; after the last page, continue with
+        `/sync/changes?cursor=...` to catch anything that changed while paging.
+
+        Also used when a folder appears in a client's scope (created, moved in,
+        restored): its contents didn't change, so they aren't in the changes feed.
+      tags: [sync]
+      parameters:
+        - { name: path, in: query, schema: { type: string, default: "/" } }
+        - { name: id, in: query, schema: { type: string, format: uuid }, description: Instead of path. }
+        - { name: page_token, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: One page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [nodes, cursor, next_page_token]
+                properties:
+                  nodes: { type: array, items: { $ref: "#/components/schemas/Node" } }
+                  cursor: { type: integer, format: int64 }
+                  next_page_token: { type: [string, "null"], description: "null on the last page" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /sync/changes:
+    get:
+      operationId: syncChanges
+      summary: Everything that changed after a cursor
+      description: |
+        State-based: each changed node appears once, in its current state.
+        Clients apply changes by node id (paths of moved folders' contents
+        change without those nodes appearing). `deleted: true` means the node
+        is in the trash, under a trashed folder, or permanently deleted;
+        clients remove it and, for a folder, its contents.
+      tags: [sync]
+      parameters:
+        - { name: cursor, in: query, required: true, schema: { type: integer, format: int64, minimum: 0 } }
+        - { $ref: "#/components/parameters/Limit" }
+      responses:
+        "200":
+          description: Changes
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [changes, cursor, has_more]
+                properties:
+                  changes: { type: array, items: { $ref: "#/components/schemas/Change" } }
+                  cursor: { type: integer, format: int64, description: Pass to the next call. }
+                  has_more: { type: boolean }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /sync/events:
+    get:
+      operationId: syncEvents
+      summary: Server-Sent Events stream of change notifications
+      description: |
+        Sends `event: ready` with the current cursor, then `event: change`
+        with the new cursor after every change (`data: {"cursor": 42}`), and a
+        comment line every 25 seconds as a heartbeat. Carries no file data:
+        clients call `/sync/changes` when notified.
+      tags: [sync]
+      responses:
+        "200":
+          description: Event stream
+          content: { text/event-stream: { schema: { type: string } } }
+
+  /uploads:
+    options:
+      operationId: uploadOptions
+      summary: tus capability discovery
+      security: []
+      tags: [uploads]
+      responses:
+        "204":
+          description: "Headers: Tus-Version, Tus-Extension (creation,termination,expiration), Tus-Max-Size."
+    post:
+      operationId: createUpload
+      summary: Start a resumable upload (tus 1.0.0 creation)
+      description: |
+        Protocol: https://tus.io/protocols/resumable-upload. Send
+        `Tus-Resumable: 1.0.0`, `Upload-Length` and `Upload-Metadata`
+        (comma-separated `key base64(value)`):
+
+        | Key | |
+        |---|---|
+        | `parent_id` | Folder to upload into. Required. |
+        | `name` | File name. Required. |
+        | `base_version` | Version of the file being replaced; `0` or absent for a new file. A mismatch is `version_conflict`: the server never overwrites a file the client hasn't seen. |
+        | `sha256` | Expected SHA-256 (hex), verified on completion. |
+        | `mtime_ms` | Modification time, Unix milliseconds. |
+
+        Conflicts and quota are checked here and again on completion.
+        A zero-length upload completes immediately.
+      tags: [uploads]
+      parameters:
+        - { name: Tus-Resumable, in: header, required: true, schema: { type: string, const: 1.0.0 } }
+        - { name: Upload-Length, in: header, required: true, schema: { type: integer, format: int64 } }
+        - { name: Upload-Metadata, in: header, required: true, schema: { type: string } }
+      responses:
+        "201":
+          description: "Created. Location: the upload URL; Upload-Expires: when it can no longer be resumed (24 h)."
+          headers:
+            Location: { schema: { type: string } }
+            Upload-Expires: { schema: { type: string } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+
+  /uploads/{uploadId}:
+    parameters:
+      - { name: uploadId, in: path, required: true, schema: { type: string, format: uuid } }
+      - { name: Tus-Resumable, in: header, required: true, schema: { type: string, const: 1.0.0 } }
+    head:
+      operationId: uploadOffset
+      summary: Bytes received so far, to resume from
+      tags: [uploads]
+      responses:
+        "200": { description: "Upload-Offset and Upload-Length headers." }
+        "404": { description: Unknown or expired upload. }
+    patch:
+      operationId: uploadChunk
+      summary: Append bytes at Upload-Offset
+      description: |
+        `Content-Type: application/offset+octet-stream`. Bytes received before
+        a dropped connection are kept; resume from the offset HEAD reports.
+        The request that completes the upload returns `Kumokeep-Node-Id` and
+        `Kumokeep-Node-Version` for the file.
+      tags: [uploads]
+      parameters:
+        - { name: Upload-Offset, in: header, required: true, schema: { type: integer, format: int64 } }
+      requestBody:
+        required: true
+        content: { application/offset+octet-stream: { schema: { type: string, format: binary } } }
+      responses:
+        "204":
+          description: Accepted.
+          headers:
+            Upload-Offset: { schema: { type: integer } }
+            Kumokeep-Node-Id: { schema: { type: string }, description: Only when complete. }
+            Kumokeep-Node-Version: { schema: { type: integer }, description: Only when complete. }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "423": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: cancelUpload
+      summary: Cancel an upload and delete its data
+      tags: [uploads]
+      responses:
+        "204": { description: Cancelled. }
+        "404": { $ref: "#/components/responses/Error" }
+
 components:
+  parameters:
+    NodeId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+    IfMatch:
+      name: If-Match
+      in: header
+      description: 'The node version the client last saw, e.g. `"3"`. If it no longer matches: 409 `version_conflict`.'
+      schema: { type: string }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 1000, default: 500 }
+
   securitySchemes:
     session:
       type: apiKey
@@ -209,6 +561,42 @@ components:
         locale: { $ref: "#/components/schemas/Locale" }
         created_at: { type: string, format: date-time }
 
+    Node:
+      type: object
+      required: [id, parent_id, name, kind, size, mtime_ms, version, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid, description: Stable across renames and moves. }
+        parent_id: { type: [string, "null"], format: uuid, description: null for the root folder. }
+        name: { type: string, description: 'Unicode NFC. "" for the root.' }
+        kind: { type: string, enum: [file, dir] }
+        path: { type: string, example: /Photos/2026/IMG_0001.jpg }
+        size: { type: integer, format: int64 }
+        sha256: { type: string, description: Hex. Files only. }
+        mime: { type: string }
+        mtime_ms: { type: integer, format: int64, description: Content modification time, Unix ms. }
+        version: { type: integer, format: int64, description: Increases on every change to this node. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
+    TrashItem:
+      allOf:
+        - { $ref: "#/components/schemas/Node" }
+        - type: object
+          required: [original_path, trashed_at]
+          properties:
+            original_path: { type: string }
+            trashed_at: { type: string, format: date-time }
+
+    Change:
+      type: object
+      required: [id, deleted]
+      properties:
+        id: { type: string, format: uuid }
+        deleted: { type: boolean }
+        node:
+          $ref: "#/components/schemas/Node"
+          description: Current state. Absent if permanently deleted.
+
     ErrorCode:
       type: string
       description: |
@@ -235,6 +623,20 @@ components:
         | `unsupported_media_type` | 415 | | |
         | `rate_limited` | 429 | | `retry_after_seconds` |
         | `internal` | 500 | | |
+        | `invalid_name` | 400 | `name` | `max` (bytes) |
+        | `not_a_directory` | 400 | | |
+        | `not_a_file` | 400 | | |
+        | `invalid_move` | 400 | | |
+        | `invalid_upload` | 400 | metadata key or header | |
+        | `invalid_cursor` | 400 | | |
+        | `checksum_mismatch` | 400 | | |
+        | `root_readonly` | 403 | | |
+        | `name_taken` | 409 | `name` | |
+        | `version_conflict` | 409 | | `current_version` (0 = no longer exists) |
+        | `upload_offset_mismatch` | 409 | | `offset` (bytes received) |
+        | `upload_too_large` | 413 | | `max_bytes` |
+        | `upload_busy` | 423 | | |
+        | `quota_exceeded` | 507 | | `quota_bytes`, `used_bytes` |
       enum:
         - bad_request
         - password_too_short
@@ -255,6 +657,20 @@ components:
         - unsupported_media_type
         - rate_limited
         - internal
+        - invalid_name
+        - not_a_directory
+        - not_a_file
+        - invalid_move
+        - invalid_upload
+        - invalid_cursor
+        - checksum_mismatch
+        - root_readonly
+        - name_taken
+        - version_conflict
+        - upload_offset_mismatch
+        - upload_too_large
+        - upload_busy
+        - quota_exceeded
 
     Error:
       type: object
@@ -273,6 +689,13 @@ components:
           description: "Values for the translated message, e.g. `{\"min\": 12}`."
 
   responses:
+    Node:
+      description: A file or folder. The ETag header is its quoted version.
+      headers:
+        ETag: { schema: { type: string } }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/Node" }
     Error:
       description: Error
       content:

@@ -20,6 +20,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/auth"
 	"github.com/andrei-soimu/KumoKeep/server/internal/config"
 	"github.com/andrei-soimu/KumoKeep/server/internal/db"
+	"github.com/andrei-soimu/KumoKeep/server/internal/files"
 	"github.com/andrei-soimu/KumoKeep/server/internal/httpserver"
 	"github.com/andrei-soimu/KumoKeep/server/internal/locale"
 )
@@ -64,31 +65,45 @@ func main() {
 }
 
 // setup loads config, builds the logger, opens the database and runs migrations.
-func setup(ctx context.Context, newLog func(*config.Config) *slog.Logger) (*config.Config, *slog.Logger, *auth.Service, func(), error) {
+type services struct {
+	cfg   *config.Config
+	log   *slog.Logger
+	auth  *auth.Service
+	files *files.Service
+	close func()
+}
+
+func setup(ctx context.Context, newLog func(*config.Config) *slog.Logger) (*services, error) {
+	fail := func(err error) (*services, error) { return nil, err }
 	cfg, err := config.FromEnv()
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return fail(err)
 	}
 	log := newLog(cfg)
 	if err := os.MkdirAll(cfg.DataDir, 0o700); err != nil {
-		return nil, nil, nil, nil, fmt.Errorf("create data dir: %w", err)
+		return fail(fmt.Errorf("create data dir: %w", err))
 	}
 	database, err := db.Open(ctx, cfg.DBPath())
 	if err != nil {
-		return nil, nil, nil, nil, err
+		return fail(err)
 	}
 	if err := db.Migrate(ctx, database); err != nil {
 		database.Close()
-		return nil, nil, nil, nil, err
+		return fail(err)
 	}
-	return cfg, log, auth.NewService(database, log), func() { database.Close() }, nil
+	filesSvc := files.NewService(database, cfg.DataDir, log)
+	filesSvc.MaxUploadBytes = cfg.MaxUploadBytes
+	return &services{
+		cfg: cfg, log: log, auth: auth.NewService(database, log), files: filesSvc,
+		close: func() { database.Close() },
+	}, nil
 }
 
 func serve() error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	cfg, log, authSvc, closeDB, err := setup(ctx, func(cfg *config.Config) *slog.Logger {
+	svc, err := setup(ctx, func(cfg *config.Config) *slog.Logger {
 		if cfg.Dev {
 			return slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug}))
 		}
@@ -97,17 +112,20 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	defer closeDB()
+	defer svc.close()
+	cfg, log := svc.cfg, svc.log
 
-	go cleanupLoop(ctx, authSvc, log)
+	go cleanupLoop(ctx, svc)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpserver.New(cfg, authSvc, log).Handler(),
+		Handler:           httpserver.New(cfg, svc.auth, svc.files, log).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
+	// Event streams never end on their own; close them so Shutdown can finish.
+	srv.RegisterOnShutdown(svc.files.Events.Close)
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("kumokeep listening", "addr", cfg.Addr, "base_url", cfg.BaseURL.String(), "version", version)
@@ -131,15 +149,24 @@ func serve() error {
 	return nil
 }
 
-func cleanupLoop(ctx context.Context, authSvc *auth.Service, log *slog.Logger) {
+func cleanupLoop(ctx context.Context, svc *services) {
 	t := time.NewTicker(time.Hour)
 	defer t.Stop()
-	for {
-		if n, err := authSvc.CleanupExpiredSessions(ctx); err != nil && ctx.Err() == nil {
-			log.Error("session cleanup failed", "err", err)
+	log := svc.log
+	report := func(what string, n int64, err error) {
+		if err != nil && ctx.Err() == nil {
+			log.Error(what+" failed", "err", err)
 		} else if n > 0 {
-			log.Info("removed expired sessions", "count", n)
+			log.Info(what, "count", n)
 		}
+	}
+	for {
+		n, err := svc.auth.CleanupExpiredSessions(ctx)
+		report("removed expired sessions", n, err)
+		u, err := svc.files.CleanupExpiredUploads(ctx)
+		report("removed expired uploads", int64(u), err)
+		p, err := svc.files.PurgeExpiredTrash(ctx)
+		report("purged expired trash", int64(p), err)
 		select {
 		case <-ctx.Done():
 			return
@@ -169,13 +196,14 @@ func admin(args []string) error {
 	}
 
 	ctx := context.Background()
-	_, _, authSvc, closeDB, err := setup(ctx, func(*config.Config) *slog.Logger {
+	svc, err := setup(ctx, func(*config.Config) *slog.Logger {
 		return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
 	})
 	if err != nil {
 		return err
 	}
-	defer closeDB()
+	defer svc.close()
+	authSvc := svc.auth
 
 	u, err := authSvc.CreateUser(ctx, auth.NewUser{Username: *username, Email: *email, Password: password, Role: *role, Locale: *lang})
 	if err != nil {

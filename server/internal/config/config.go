@@ -24,6 +24,8 @@ type Config struct {
 	TrustProxy bool
 	// Dev enables development conveniences (verbose logs).
 	Dev bool
+	// MaxUploadBytes caps the size of a single uploaded file.
+	MaxUploadBytes int64
 }
 
 func FromEnv() (*Config, error) {
@@ -49,6 +51,12 @@ func FromEnv() (*Config, error) {
 	}
 	if c.Dev, err = envBool("KUMOKEEP_DEV"); err != nil {
 		return nil, err
+	}
+	c.MaxUploadBytes = 64 << 30
+	if v := os.Getenv("KUMOKEEP_MAX_UPLOAD_BYTES"); v != "" {
+		if c.MaxUploadBytes, err = strconv.ParseInt(v, 10, 64); err != nil || c.MaxUploadBytes <= 0 {
+			return nil, fmt.Errorf("KUMOKEEP_MAX_UPLOAD_BYTES: must be a positive number of bytes")
+		}
 	}
 
 	if c.DataDir, err = filepath.Abs(c.DataDir); err != nil {

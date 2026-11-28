@@ -32,6 +32,20 @@ export type ErrorCode =
 	| 'unsupported_media_type'
 	| 'rate_limited'
 	| 'internal'
+	| 'invalid_name'
+	| 'name_taken'
+	| 'not_a_directory'
+	| 'not_a_file'
+	| 'invalid_move'
+	| 'root_readonly'
+	| 'version_conflict'
+	| 'quota_exceeded'
+	| 'upload_too_large'
+	| 'upload_offset_mismatch'
+	| 'upload_busy'
+	| 'checksum_mismatch'
+	| 'invalid_upload'
+	| 'invalid_cursor'
 	| 'network' // client-side: the server couldn't be reached
 	| 'unknown'; // client-side: a code this client doesn't know yet
 

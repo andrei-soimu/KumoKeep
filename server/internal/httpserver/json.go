@@ -5,8 +5,6 @@ import (
 	"errors"
 	"mime"
 	"net/http"
-
-	"github.com/andrei-soimu/KumoKeep/server/internal/auth"
 )
 
 const maxJSONBody = 1 << 20 // 1 MiB
@@ -28,11 +26,6 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 
 func writeError(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, apiError{Error: code, Message: msg})
-}
-
-// writeFieldError writes a 400 (or the given status) for a translatable validation error.
-func writeFieldError(w http.ResponseWriter, status int, fe *auth.FieldError) {
-	writeJSON(w, status, apiError{Error: fe.Code, Message: fe.Msg, Field: fe.Field, Params: fe.Params})
 }
 
 func (s *Server) internalError(w http.ResponseWriter, r *http.Request, err error) {

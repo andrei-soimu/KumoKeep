@@ -32,7 +32,7 @@ changes, update this file in the same change.
 │  /            embedded SvelteKit web app (static files)    │
 │  /api/v1      KumoKeep JSON API (OpenAPI)  ◄── web, mobile,│
 │  /api/v1/sync   change journal + sync API       desktop    │
-│  /uploads     tus resumable uploads        ◄── mobile, desktop│
+│  /api/v1/uploads  tus resumable uploads    ◄── mobile, desktop│
 │  /dav         WebDAV for files             ◄── other clients│
 │  /vault/...   Bitwarden-compatible API     ◄── Bitwarden apps│
 │                                                            │
@@ -49,9 +49,9 @@ Clients:
 
 | Client | Used for | Talks to |
 |---|---|---|
-| Web app (SvelteKit) | Everything except vault autofill | `/api/v1`, `/uploads` |
-| KumoKeep mobile app (Flutter) | Photos (auto-upload), notes, files | `/api/v1`, `/uploads` |
-| KumoKeep desktop client (Linux) | Two-way folder sync of files, notes and photos; encrypted vault backups | `/api/v1`, `/api/v1/sync`, `/uploads` |
+| Web app (SvelteKit) | Everything except vault autofill | `/api/v1`, `/api/v1/uploads` |
+| KumoKeep mobile app (Flutter) | Photos (auto-upload), notes, files | `/api/v1`, `/api/v1/uploads` |
+| KumoKeep desktop client (Linux) | Two-way folder sync of files, notes and photos; encrypted vault backups | `/api/v1`, `/api/v1/sync`, `/api/v1/uploads` |
 | Official Bitwarden apps and extensions | Passwords and autofill | `/vault/*` |
 | Any WebDAV client (OS file managers, rclone) | Browsing and simple sync | `/dav` |
 
@@ -65,7 +65,7 @@ Clients:
 | SQL access | **sqlc** (type-safe Go code generated from SQL) | Plain SQL, no ORM, compile-time checked. |
 | Migrations | **goose**, migrations embedded in the binary | Run automatically on startup. |
 | API contract | **OpenAPI 3.1** in `api/openapi.yaml` | Single source of truth for web and mobile clients. Handlers are hand-written for now; `oapi-codegen` types and a generated Dart client come in once the API grows past auth. |
-| Resumable uploads | **tus** protocol (`github.com/tus/tusd`) | Photo backup over flaky mobile connections. |
+| Resumable uploads | **tus 1.0** protocol (creation, termination, expiration), implemented in `internal/httpserver` + `internal/files` | Photo backup over flaky connections. Standard clients work. A small in-house implementation instead of `tusd`: it plugs straight into auth, quotas and version checks, and avoids tusd's cloud-storage dependency tree. |
 | WebDAV | `golang.org/x/net/webdav` | Existing desktop and mobile clients work without custom code. |
 | Images | **libvips** via `govips` (cgo), `libheif` for HEIC | Fastest, most memory-efficient thumbnailing. Lives in the photos package only. |
 | Video thumbnails | `ffmpeg` (optional external binary) | Only if installed. |
@@ -129,9 +129,9 @@ $KUMOKEEP_DATA_DIR/
 │   ├── files/                # the user's files, as plain files
 │   │   ├── Notes/            #   notes: Markdown files (the Notes app's folder)
 │   │   └── Photos/           #   photos: images and videos (the Photos app's folder)
-│   └── .trash/
-├── cache/thumbnails/<user-uuid>/...
-└── uploads/                  # in-progress tus uploads
+│   ├── .trash/<node-id>      # trashed files and folders, purged after 30 days
+│   └── .uploads/<upload-id>  # uploads in progress (same filesystem: atomic rename into place)
+└── cache/thumbnails/<user-uuid>/...
 ```
 
 - Paths use **user UUIDs, never usernames**, so renames don't move data and
@@ -366,29 +366,44 @@ basis for reliable two-way sync.
 **Server model**
 
 - `nodes` table: one row per file or folder: id (UUID, stable across renames
-  and moves), user, parent, name, kind, size, SHA-256, mtime, `version`
-  (incremented on every change), deleted flag.
+  and moves), user, parent, name (Unicode NFC), kind, size, SHA-256, MIME type,
+  mtime, `version` (incremented on every change) and `trashed_at`.
 - `changes` table: an append-only journal. Each change gets a monotonically
-  increasing `seq` and records the node, operation (`create`, `update`, `move`,
-  `delete`) and its new metadata. Entries older than 90 days are pruned.
+  increasing `seq` and records the node and operation (`create`, `update`,
+  `move`, `delete`, `restore`, `purge`). The feed is **state-based**: a client
+  gets the current state of each node changed since its cursor, once.
+  (Pruning old entries, with `410 Gone` for expired cursors, comes later.)
+- Changes for one user are serialised by a per-user lock: disk operation, index
+  update and journal entry happen together, and the disk step is undone if the
+  transaction fails.
 - All writes (web, WebDAV, sync, mobile upload, rescans of external edits) go
   through the files package, which updates `nodes` and appends to `changes` in
   the same transaction.
 
-**Endpoints** (to be added to `api/openapi.yaml`)
+**Endpoints** (full details in `api/openapi.yaml`)
 
 | Endpoint | Purpose |
 |---|---|
-| `GET /api/v1/sync/snapshot?path=` | Full listing of a subtree plus the current cursor. Used for the first sync and after a reset. |
-| `GET /api/v1/sync/changes?cursor=&limit=` | Changes after `cursor`, a new cursor and `has_more`. `410 Gone` if the cursor was pruned: the client re-reads the snapshot. |
-| `GET /api/v1/sync/events` | Server-Sent Events stream that only says "something changed". Clients then call `changes`. Avoids polling. |
-| `GET /api/v1/files/{id}/content` | Download, with `Range` support for resuming. |
-| tus `POST /uploads` | Upload content. Metadata: target path, `base_version` (0 for new files), SHA-256, mtime. |
-| `POST /api/v1/files/{id}/move`, `DELETE /api/v1/files/{id}` | Move/rename and delete (to trash), each with `If-Match: <version>`. |
+| `GET /api/v1/sync/snapshot?path=` (or `id=`) | Paged listing of a subtree plus the cursor taken before the first page. Used for the first sync, and when a folder enters a client's scope (its contents aren't in the feed). |
+| `GET /api/v1/sync/changes?cursor=&limit=` | Nodes changed after `cursor` (current state; `deleted` for trashed or purged), a new cursor and `has_more`. |
+| `GET /api/v1/sync/events` | Server-Sent Events stream that only says "something changed" (with the new cursor). Clients then call `changes`. Avoids polling. |
+| `GET /api/v1/files?path=`, `GET /api/v1/files/{id}`, `GET /api/v1/files/{id}/children` | Look up and list. |
+| `POST /api/v1/files/{id}/children` | Create a folder. |
+| `PATCH /api/v1/files/{id}`, `DELETE /api/v1/files/{id}` | Move/rename and delete (to trash), with optional `If-Match: "<version>"`. |
+| `GET /api/v1/files/{id}/content` | Download, with `Range`. Always an attachment with a sandboxing CSP. |
+| `GET /api/v1/trash`, `POST /api/v1/trash/{id}/restore`, `DELETE /api/v1/trash/{id}` | Trash. |
+| tus `/api/v1/uploads` | Create or replace a file. Metadata: `parent_id`, `name`, `base_version` (0 for new), `sha256`, `mtime_ms`. |
 
-**Optimistic concurrency.** Every write names the version it was based on. If the
-server's version has moved on, the write is rejected with `409 Conflict` and the
-client resolves it (below). The server never merges or overwrites silently.
+**Optimistic concurrency.** Writes name the version they were based on (uploads
+always: `base_version`, 0 = "must not exist"; moves and deletes via `If-Match`).
+If the server's version has moved on, the write is rejected with `409
+version_conflict` and `current_version`, and the client resolves it (below).
+The server never merges or overwrites silently, including files placed on disk
+outside KumoKeep, which block the name instead of being clobbered.
+
+**Uploads** are hashed on completion, checked against the client's SHA-256 if
+given, re-checked for version and quota, fsynced, then atomically renamed into
+place. Bytes received before a dropped connection are kept for 24 hours.
 
 **Hashes.** SHA-256 of the content lets clients skip uploads of unchanged files,
 detect local renames (same hash, new path) and verify downloads.
@@ -542,6 +557,7 @@ Environment variables (a config file may be added later):
 | `KUMOKEEP_BASE_URL` | `http://localhost:8080` | Public URL, used for links, cookies and origin checks. |
 | `KUMOKEEP_CONTENT_URL` | *(empty)* | Optional separate origin for serving user content. |
 | `KUMOKEEP_TRUST_PROXY` | `false` | Take the client IP from the rightmost `X-Forwarded-For` entry. Enable only behind your own proxy. |
+| `KUMOKEEP_MAX_UPLOAD_BYTES` | `68719476736` (64 GiB) | Largest single file accepted. |
 | `KUMOKEEP_DEV` | `false` | Development mode: human-readable debug logs. Cookies get `Secure` whenever the base URL is `https`. |
 
 ## Deployment
@@ -557,9 +573,12 @@ Environment variables (a config file may be added later):
    Localisation set up: Paraglide with `en`/`it`, translated login and
    registration pages, `users.locale` with a language switcher, specific API
    error codes, CI catalog check. *(done)*
-2. **Files + sync API:** node index, change journal, tus uploads, sync
-   endpoints, device tokens and browser device approval, web UI, WebDAV,
-   app passwords, share links, quotas.
+2. **Files + sync API:**
+   - *Done:* node index, change journal, files/trash/usage API, sync snapshot,
+     changes and events, tus uploads, quotas, trash expiry.
+   - *Next:* device tokens and browser device approval, app passwords and
+     WebDAV, share links, the web Files UI, rescans to pick up files changed
+     on disk outside KumoKeep, journal pruning.
 3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
    folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
    AUR package. Notes and photos already sync as plain folders at this point.

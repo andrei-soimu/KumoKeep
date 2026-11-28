@@ -2,7 +2,6 @@
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"common_loading": "Caricamento…",
 	"settings_language_label": "Lingua",
-
 	"login_title": "Accedi",
 	"login_username_label": "Nome utente o email",
 	"login_password_label": "Password",
@@ -23,7 +22,6 @@
 	"home_welcome": "Ciao, {username}",
 	"home_intro": "File, note, foto e la cassaforte delle password compariranno qui appena saranno pronti.",
 	"logout_button": "Esci",
-
 	"register_title": "Crea il tuo account",
 	"register_username_label": "Nome utente",
 	"register_username_hint": "Da {min} a {max} caratteri: lettere minuscole, cifre, punti, trattini e trattini bassi.",
@@ -33,7 +31,6 @@
 	"register_submit": "Crea account",
 	"register_missing_invite": "Per creare un account serve un link di invito. Chiedine uno al tuo amministratore.",
 	"register_have_account": "Hai già un account?",
-
 	"error_bad_request": "La richiesta non è valida. Riprova.",
 	"error_password_too_short": "La password deve contenere almeno {min} caratteri.",
 	"error_password_too_long": "La password è troppo lunga.",
@@ -53,6 +50,20 @@
 	"error_unsupported_media_type": "Formato della richiesta non supportato.",
 	"error_rate_limited": "Troppi tentativi. Riprova tra {minutes, plural, one {# minuto} other {# minuti}}.",
 	"error_internal": "Si è verificato un errore sul server. Riprova.",
+	"error_invalid_name": "I nomi non possono essere vuoti, “.” o “..”, contenere “/” o caratteri di controllo, né superare {max} byte.",
+	"error_name_taken": "Qui esiste già un elemento con questo nome.",
+	"error_not_a_directory": "Non è una cartella.",
+	"error_not_a_file": "È una cartella, non un file.",
+	"error_invalid_move": "Una cartella non può essere spostata dentro sé stessa o in una sua sottocartella.",
+	"error_root_readonly": "La cartella principale non può essere rinominata, spostata o eliminata.",
+	"error_version_conflict": "Questo elemento è stato modificato altrove. Ricarica e riprova.",
+	"error_quota_exceeded": "Spazio di archiviazione insufficiente: usati {used} su {quota}.",
+	"error_upload_too_large": "Questo file è troppo grande. Il limite è {max}.",
+	"error_upload_offset_mismatch": "Il caricamento si è desincronizzato. Riprovare dovrebbe risolvere.",
+	"error_upload_busy": "Questo caricamento è già in corso in un’altra finestra.",
+	"error_checksum_mismatch": "Il file si è danneggiato durante il caricamento. Riprova.",
+	"error_invalid_upload": "La richiesta di caricamento non è valida.",
+	"error_invalid_cursor": "Lo stato di sincronizzazione non è valido. Serve una sincronizzazione completa.",
 	"error_network": "Impossibile raggiungere il server. Controlla la connessione.",
 	"error_unknown": "Qualcosa è andato storto. Riprova."
 }

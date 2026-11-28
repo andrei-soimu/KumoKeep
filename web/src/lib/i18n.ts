@@ -23,6 +23,23 @@ export function followUserLocale(user: User): void {
 const n = (v: string | number | undefined, fallback: number) =>
 	typeof v === 'number' ? v : Number(v ?? fallback);
 
+const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;
+
+/** A byte count in the current language, e.g. "1.5 GB" / "1,5 GB". */
+export function formatBytes(bytes: number, locale: Locale = getLocale()): string {
+	let i = 0;
+	while (bytes >= 1000 && i < units.length - 1) {
+		bytes /= 1000;
+		i++;
+	}
+	return new Intl.NumberFormat(locale, {
+		style: 'unit',
+		unit: units[i],
+		unitDisplay: 'short',
+		maximumFractionDigits: i === 0 ? 0 : 1
+	}).format(bytes);
+}
+
 // One entry per error code. Typed as a full Record so a new code in ErrorCode
 // fails the type check until it gets a message.
 const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
@@ -46,6 +63,21 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	rate_limited: (p) =>
 		m.error_rate_limited({ minutes: Math.max(1, Math.ceil(n(p.retry_after_seconds, 900) / 60)) }),
 	internal: () => m.error_internal(),
+	invalid_name: (p) => m.error_invalid_name({ max: n(p.max, 255) }),
+	name_taken: () => m.error_name_taken(),
+	not_a_directory: () => m.error_not_a_directory(),
+	not_a_file: () => m.error_not_a_file(),
+	invalid_move: () => m.error_invalid_move(),
+	root_readonly: () => m.error_root_readonly(),
+	version_conflict: () => m.error_version_conflict(),
+	quota_exceeded: (p) =>
+		m.error_quota_exceeded({ used: formatBytes(n(p.used_bytes, 0)), quota: formatBytes(n(p.quota_bytes, 0)) }),
+	upload_too_large: (p) => m.error_upload_too_large({ max: formatBytes(n(p.max_bytes, 0)) }),
+	upload_offset_mismatch: () => m.error_upload_offset_mismatch(),
+	upload_busy: () => m.error_upload_busy(),
+	checksum_mismatch: () => m.error_checksum_mismatch(),
+	invalid_upload: () => m.error_invalid_upload(),
+	invalid_cursor: () => m.error_invalid_cursor(),
 	network: () => m.error_network(),
 	unknown: () => m.error_unknown()
 };

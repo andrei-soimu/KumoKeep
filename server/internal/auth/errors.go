@@ -1,19 +1,13 @@
 package auth
 
-import "errors"
+import (
+	"errors"
 
-// FieldError is a validation error that clients can translate: Code is a stable
-// identifier (documented in api/openapi.yaml), Field names the offending input,
-// and Params carries values for the translated message, e.g. {"min": 12}.
-// Msg is English, for developers and logs.
-type FieldError struct {
-	Code   string
-	Field  string
-	Params map[string]any
-	Msg    string
-}
+	"github.com/andrei-soimu/KumoKeep/server/internal/apperr"
+)
 
-func (e *FieldError) Error() string { return e.Msg }
+// FieldError is a translatable validation error; see package apperr.
+type FieldError = apperr.Error
 
 var (
 	ErrPasswordTooShort = &FieldError{Code: "password_too_short", Field: "password",
@@ -34,5 +28,5 @@ var (
 var (
 	ErrInvalidCredentials = errors.New("invalid username or password")
 	ErrUnauthenticated    = errors.New("not authenticated")
-	ErrInvalidInvite      = errors.New("invite is invalid or expired")
+	ErrInvalidInvite      = apperr.New("invalid_invite", "invite is invalid or expired")
 )

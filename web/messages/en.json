@@ -2,7 +2,6 @@
 	"$schema": "https://inlang.com/schema/inlang-message-format",
 	"common_loading": "Loading…",
 	"settings_language_label": "Language",
-
 	"login_title": "Sign in",
 	"login_username_label": "Username or email",
 	"login_password_label": "Password",
@@ -23,7 +22,6 @@
 	"home_welcome": "Welcome, {username}",
 	"home_intro": "Files, notes, photos and the password vault will appear here as they’re ready.",
 	"logout_button": "Sign out",
-
 	"register_title": "Create your account",
 	"register_username_label": "Username",
 	"register_username_hint": "{min}–{max} characters: lowercase letters, digits, dots, dashes and underscores.",
@@ -33,7 +31,6 @@
 	"register_submit": "Create account",
 	"register_missing_invite": "You need an invite link to create an account. Ask your administrator for one.",
 	"register_have_account": "Already have an account?",
-
 	"error_bad_request": "The request was invalid. Please try again.",
 	"error_password_too_short": "The password must be at least {min} characters.",
 	"error_password_too_long": "The password is too long.",
@@ -53,6 +50,20 @@
 	"error_unsupported_media_type": "Unsupported request format.",
 	"error_rate_limited": "Too many attempts. Try again in {minutes, plural, one {# minute} other {# minutes}}.",
 	"error_internal": "Something went wrong on the server. Please try again.",
+	"error_invalid_name": "Names can’t be empty, “.” or “..”, contain “/” or control characters, or be longer than {max} bytes.",
+	"error_name_taken": "An item with this name already exists here.",
+	"error_not_a_directory": "That’s not a folder.",
+	"error_not_a_file": "That’s a folder, not a file.",
+	"error_invalid_move": "A folder can’t be moved into itself or one of its subfolders.",
+	"error_root_readonly": "The top-level folder can’t be renamed, moved or deleted.",
+	"error_version_conflict": "This item was changed somewhere else. Reload and try again.",
+	"error_quota_exceeded": "Not enough storage space: {used} of {quota} used.",
+	"error_upload_too_large": "This file is too large. The limit is {max}.",
+	"error_upload_offset_mismatch": "The upload got out of step. Retrying should fix it.",
+	"error_upload_busy": "This upload is already running in another window.",
+	"error_checksum_mismatch": "The file was damaged during upload. Please try again.",
+	"error_invalid_upload": "The upload request was invalid.",
+	"error_invalid_cursor": "The sync state is invalid. A full resync is needed.",
 	"error_network": "Can’t reach the server. Check your connection.",
 	"error_unknown": "Something went wrong. Please try again."
 }

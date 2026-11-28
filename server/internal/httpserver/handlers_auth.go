@@ -27,24 +27,6 @@ func toUserDTO(u store.User) userDTO {
 		CreatedAt: time.Unix(u.CreatedAt, 0).UTC()}
 }
 
-// writeAuthError maps service errors to responses, returning false if err is
-// not one it knows (the caller then reports an internal error).
-func writeAuthError(w http.ResponseWriter, err error) bool {
-	var fe *auth.FieldError
-	switch {
-	case errors.Is(err, auth.ErrUsernameTaken), errors.Is(err, auth.ErrEmailTaken):
-		errors.As(err, &fe)
-		writeFieldError(w, http.StatusConflict, fe)
-	case errors.As(err, &fe):
-		writeFieldError(w, http.StatusBadRequest, fe)
-	case errors.Is(err, auth.ErrInvalidInvite):
-		writeError(w, http.StatusForbidden, "invalid_invite", err.Error())
-	default:
-		return false
-	}
-	return true
-}
-
 func writeRateLimited(w http.ResponseWriter, retryAfter time.Duration) {
 	secs := int(retryAfter / time.Second)
 	w.Header().Set("Retry-After", strconv.Itoa(secs))
@@ -137,9 +119,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 	if req.Locale != nil {
 		var err error
 		if u, err = s.auth.SetLocale(r.Context(), u.ID, *req.Locale); err != nil {
-			if !writeAuthError(w, err) {
-				s.internalError(w, r, err)
-			}
+			s.fail(w, r, err)
 			return
 		}
 	}
@@ -162,9 +142,7 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	ttl := time.Duration(req.ExpiresHours) * time.Hour
 	token, expires, err := s.auth.CreateInvite(r.Context(), admin, req.Email, req.Role, ttl, s.clientMeta(r))
 	if err != nil {
-		if !writeAuthError(w, err) {
-			s.internalError(w, r, err)
-		}
+		s.fail(w, r, err)
 		return
 	}
 	link := s.cfg.BaseURL.JoinPath("register")
@@ -200,9 +178,7 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Username: req.Username, Email: req.Email, Password: req.Password, Locale: req.Locale,
 	}, meta)
 	if err != nil {
-		if !writeAuthError(w, err) {
-			s.internalError(w, r, err)
-		}
+		s.fail(w, r, err)
 		return
 	}
 	s.setSessionCookie(w, token)

@@ -17,6 +17,14 @@ type AuditLog struct {
 	CreatedAt int64
 }
 
+type Change struct {
+	Seq       int64
+	UserID    string
+	NodeID    string
+	Op        string
+	CreatedAt int64
+}
+
 type Invite struct {
 	TokenHash []byte
 	CreatedBy string
@@ -28,6 +36,22 @@ type Invite struct {
 	UsedBy    sql.NullString
 }
 
+type Node struct {
+	ID        string
+	UserID    string
+	ParentID  sql.NullString
+	Name      string
+	Kind      string
+	Size      int64
+	Sha256    []byte
+	Mime      string
+	MtimeMs   int64
+	Version   int64
+	CreatedAt int64
+	UpdatedAt int64
+	TrashedAt sql.NullInt64
+}
+
 type Session struct {
 	TokenHash  []byte
 	UserID     string
@@ -36,6 +60,20 @@ type Session struct {
 	ExpiresAt  int64
 	UserAgent  string
 	IP         string
+}
+
+type Upload struct {
+	ID          string
+	UserID      string
+	ParentID    string
+	Name        string
+	Length      int64
+	Received    int64
+	BaseVersion int64
+	Sha256      []byte
+	MtimeMs     int64
+	CreatedAt   int64
+	ExpiresAt   int64
 }
 
 type User struct {
