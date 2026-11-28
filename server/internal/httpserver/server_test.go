@@ -2,6 +2,7 @@ package httpserver
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -20,6 +21,7 @@ import (
 )
 
 type testEnv struct {
+	db     *sql.DB
 	srv    *httptest.Server
 	client *http.Client
 	auth   *auth.Service
@@ -48,7 +50,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	srv.Config.Handler = New(cfg, authSvc, filesSvc, log).Handler()
 
 	jar, _ := cookiejar.New(nil)
-	return &testEnv{srv: srv, client: &http.Client{Jar: jar}, auth: authSvc}
+	return &testEnv{db: database, srv: srv, client: &http.Client{Jar: jar}, auth: authSvc}
 }
 
 func (e *testEnv) do(t *testing.T, method, path, body string, hdr map[string]string) *http.Response {

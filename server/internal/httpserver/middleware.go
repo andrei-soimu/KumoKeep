@@ -42,30 +42,84 @@ func apiHeaders(next http.Handler) http.Handler {
 	})
 }
 
-// requireUser authenticates the session cookie and puts the user in the context.
-func (s *Server) requireUser(next http.HandlerFunc) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		c, err := r.Cookie(s.cfg.SessionCookieName())
-		if err != nil {
-			writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
-			return
+// authenticate resolves the request's credentials: a device bearer token
+// (Authorization: Bearer kka_...) or the browser session cookie. ok is false
+// if the response has been written.
+func (s *Server) authenticate(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
+	if h := r.Header.Get("Authorization"); h != "" {
+		tok, isBearer := strings.CutPrefix(h, "Bearer ")
+		if !isBearer {
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "use a Bearer token")
+			return nil, false
 		}
-		u, err := s.auth.Authenticate(r.Context(), c.Value)
+		u, d, err := s.auth.AuthenticateDevice(r.Context(), strings.TrimSpace(tok), s.clientIP(r))
 		if errors.Is(err, auth.ErrUnauthenticated) {
-			s.clearSessionCookie(w)
-			writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
-			return
+			// RFC 6750: tells the client to refresh its access token.
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			writeError(w, http.StatusUnauthorized, "unauthenticated", "invalid or expired access token")
+			return nil, false
 		}
 		if err != nil {
 			s.internalError(w, r, err)
+			return nil, false
+		}
+		ctx := auth.WithDevice(auth.WithUser(r.Context(), u, ""), d)
+		return r.WithContext(ctx), true
+	}
+
+	c, err := r.Cookie(s.cfg.SessionCookieName())
+	if err != nil {
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
+		return nil, false
+	}
+	u, err := s.auth.Authenticate(r.Context(), c.Value)
+	if errors.Is(err, auth.ErrUnauthenticated) {
+		s.clearSessionCookie(w)
+		writeError(w, http.StatusUnauthorized, "unauthenticated", "login required")
+		return nil, false
+	}
+	if err != nil {
+		s.internalError(w, r, err)
+		return nil, false
+	}
+	return r.WithContext(auth.WithUser(r.Context(), u, c.Value)), true
+}
+
+// requireUser accepts a browser session or any device.
+func (s *Server) requireUser(next http.HandlerFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r, ok := s.authenticate(w, r); ok {
+			next(w, r)
+		}
+	})
+}
+
+// requireScope accepts a browser session, or a device granted scope.
+func (s *Server) requireScope(scope string, next http.HandlerFunc) http.Handler {
+	return s.requireUser(func(w http.ResponseWriter, r *http.Request) {
+		if d, isDevice := auth.DeviceFrom(r.Context()); isDevice && !auth.HasScope(d, scope) {
+			s.fail(w, r, auth.ErrInsufficientScope.With(map[string]any{"scope": scope}))
 			return
 		}
-		next.ServeHTTP(w, r.WithContext(auth.WithUser(r.Context(), u, c.Value)))
+		next(w, r)
+	})
+}
+
+// requireSession accepts only a browser session: account administration and
+// device management can't be done with a device token, so a stolen token
+// can't approve new devices or revoke the others.
+func (s *Server) requireSession(next http.HandlerFunc) http.Handler {
+	return s.requireUser(func(w http.ResponseWriter, r *http.Request) {
+		if _, isDevice := auth.DeviceFrom(r.Context()); isDevice {
+			s.fail(w, r, auth.ErrInsufficientScope)
+			return
+		}
+		next(w, r)
 	})
 }
 
 func (s *Server) requireAdmin(next http.HandlerFunc) http.Handler {
-	return s.requireUser(func(w http.ResponseWriter, r *http.Request) {
+	return s.requireSession(func(w http.ResponseWriter, r *http.Request) {
 		if u, _ := auth.UserFrom(r.Context()); u.Role != auth.RoleAdmin {
 			writeError(w, http.StatusForbidden, "forbidden", "admin only")
 			return

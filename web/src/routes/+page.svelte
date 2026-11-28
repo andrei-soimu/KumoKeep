@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { goto } from '$app/navigation';
+	import { page } from '$app/state';
 	import {
 		api,
 		AppShell,
@@ -7,8 +9,15 @@
 		followUserLocale,
 		m,
 		PasswordInput,
+		safeNext,
 		type User
 	} from '#lib';
+
+	// Pages that need a session send people here with ?next=/where/they/were.
+	const next = page.url.searchParams.get('next');
+	const continueTo = () => {
+		if (next) goto(safeNext(next), { replaceState: true });
+	};
 
 	let user = $state<User | null>(null);
 	let loading = $state(true);
@@ -23,6 +32,7 @@
 			.then((u) => {
 				user = u;
 				followUserLocale(u);
+				continueTo();
 			})
 			.catch(() => (user = null))
 			.finally(() => (loading = false));
@@ -37,6 +47,7 @@
 			password = '';
 			user = u;
 			followUserLocale(u);
+			continueTo();
 		} catch (err) {
 			error = errorMessage(err);
 		} finally {

@@ -7,3 +7,4 @@ export { default as AuthShell } from './AuthShell.svelte';
 export { default as Icon } from './Icon.svelte';
 export { default as Logo } from './Logo.svelte';
 export { default as PasswordInput } from './PasswordInput.svelte';
+export { default as DeviceIcon } from './DeviceIcon.svelte';

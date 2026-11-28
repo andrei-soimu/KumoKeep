@@ -8,8 +8,11 @@ info:
     The password vault is not part of this API: it is served at `/vault`
     using the Bitwarden client protocol.
 
-    Web clients authenticate with the session cookie set by `login` and
-    `register`. Mobile token authentication will be added later.
+    Browsers authenticate with the session cookie set by `login` and
+    `register`. Desktop and mobile apps sign in through the browser (see
+    `/devices/authorize`, OAuth for native apps per RFC 8252 with PKCE) and
+    send `Authorization: Bearer <access token>`. Device tokens are limited to
+    their granted scopes and can't manage the account or other devices.
     Request bodies must be `application/json`.
 
     Errors never contain text meant for users. Clients translate the `error`
@@ -22,6 +25,7 @@ servers:
 
 security:
   - session: []
+  - device: []
 
 paths:
   /health:
@@ -179,6 +183,144 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
 
+
+  /devices/authorize:
+    post:
+      operationId: authorizeDevice
+      summary: Approve or deny a device sign-in (the approval page)
+      description: |
+        Called by the web app's `/devices/authorize` page, which a native app
+        opens in the browser with these query parameters: `device_name`,
+        `device_kind`, `scope` (space-separated), `redirect_uri`,
+        `code_challenge`, `code_challenge_method=S256`, `state`.
+
+        Returns the URL to send the browser to: the app's loopback
+        `redirect_uri` with `code` and `state` (approve) or
+        `error=access_denied` and `state` (deny). The redirect URI must be
+        `http://127.0.0.1:<port>/...` or `http://[::1]:<port>/...` in both
+        cases, so this can't act as an open redirect. Browser session only.
+      tags: [devices]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [device_name, device_kind, scopes, redirect_uri, code_challenge, code_challenge_method, approve]
+              additionalProperties: false
+              properties:
+                device_name: { type: string, minLength: 1, maxLength: 64 }
+                device_kind: { type: string, enum: [desktop, mobile, cli] }
+                scopes: { type: array, items: { $ref: "#/components/schemas/Scope" }, description: Must include files. }
+                redirect_uri: { type: string, format: uri }
+                code_challenge: { type: string, description: "base64url(SHA-256(code_verifier)), no padding" }
+                code_challenge_method: { type: string, const: S256 }
+                state: { type: string, maxLength: 512 }
+                approve: { type: boolean }
+      responses:
+        "200":
+          description: Where to send the browser.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [redirect_url]
+                properties:
+                  redirect_url: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /devices/token:
+    post:
+      operationId: deviceToken
+      summary: Exchange a code for tokens, or rotate a refresh token
+      description: |
+        `authorization_code`: send `code`, `code_verifier` and the same
+        `redirect_uri`. The code is single-use and expires after 2 minutes;
+        a wrong verifier still consumes it.
+
+        `refresh_token`: send `refresh_token`. Every refresh returns a new
+        pair and invalidates the old refresh token. Presenting a refresh token
+        that was already used revokes the device (it was probably copied).
+
+        Access tokens (`kka_...`) last 15 minutes; refresh tokens
+        (`kkr_...`) 30 days from their last use.
+      tags: [devices]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [grant_type]
+              additionalProperties: false
+              properties:
+                grant_type: { type: string, enum: [authorization_code, refresh_token] }
+                code: { type: string }
+                code_verifier: { type: string, minLength: 43, maxLength: 128 }
+                redirect_uri: { type: string }
+                refresh_token: { type: string }
+      responses:
+        "200":
+          description: Tokens. Store the refresh token in the OS keyring.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, refresh_token, token_type, expires_in, device]
+                properties:
+                  access_token: { type: string }
+                  refresh_token: { type: string }
+                  token_type: { type: string, const: Bearer }
+                  expires_in: { type: integer, description: Access token lifetime in seconds. }
+                  device: { $ref: "#/components/schemas/Device" }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /devices:
+    get:
+      operationId: listDevices
+      summary: Signed-in devices, most recently active first
+      tags: [devices]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Devices
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [devices]
+                properties:
+                  devices: { type: array, items: { $ref: "#/components/schemas/Device" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /devices/{id}:
+    delete:
+      operationId: revokeDevice
+      summary: Sign a device out; its tokens stop working immediately
+      tags: [devices]
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/NodeId" }]
+      responses:
+        "204": { description: Signed out. }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /devices/current:
+    delete:
+      operationId: signOutDevice
+      summary: A device signing itself out
+      tags: [devices]
+      security: [{ device: [] }]
+      responses:
+        "204": { description: Signed out. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
 
   /files:
     get:
@@ -538,6 +680,15 @@ components:
       in: cookie
       name: __Host-kk_session
       description: Named `kk_session` when served over plain HTTP in development.
+    device:
+      type: http
+      scheme: bearer
+      description: |
+        A device access token from `/devices/token`. Limited to the device's
+        scopes: `files` covers `/files`, `/trash`, `/usage`, `/sync` and
+        `/uploads`. Account and device management need a browser session.
+        An expired token gets 401 with `WWW-Authenticate: Bearer
+        error="invalid_token"`: refresh and retry.
 
   schemas:
     Role:
@@ -560,6 +711,23 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         locale: { $ref: "#/components/schemas/Locale" }
         created_at: { type: string, format: date-time }
+
+    Scope:
+      type: string
+      enum: [files, vault.backup]
+      description: "`files`: files, notes and photos. `vault.backup`: download the encrypted vault (opt-in)."
+
+    Device:
+      type: object
+      required: [id, name, kind, scopes, created_at, last_seen_at, last_ip]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { type: string, enum: [desktop, mobile, cli] }
+        scopes: { type: array, items: { $ref: "#/components/schemas/Scope" } }
+        created_at: { type: string, format: date-time }
+        last_seen_at: { type: string, format: date-time }
+        last_ip: { type: string }
 
     Node:
       type: object
@@ -637,6 +805,13 @@ components:
         | `upload_too_large` | 413 | | `max_bytes` |
         | `upload_busy` | 423 | | |
         | `quota_exceeded` | 507 | | `quota_bytes`, `used_bytes` |
+        | `invalid_redirect_uri` | 400 | `redirect_uri` | |
+        | `invalid_scope` | 400 | `scope` | |
+        | `invalid_code_challenge` | 400 | `code_challenge` | |
+        | `invalid_device_name` | 400 | `device_name` | `max` |
+        | `invalid_device_kind` | 400 | `device_kind` | |
+        | `invalid_grant` | 400 | | |
+        | `insufficient_scope` | 403 | | `scope` (when a scope is missing) |
       enum:
         - bad_request
         - password_too_short
@@ -671,6 +846,13 @@ components:
         - upload_too_large
         - upload_busy
         - quota_exceeded
+        - invalid_redirect_uri
+        - invalid_scope
+        - invalid_code_challenge
+        - invalid_device_name
+        - invalid_device_kind
+        - invalid_grant
+        - insufficient_scope
 
     Error:
       type: object

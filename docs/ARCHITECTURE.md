@@ -179,8 +179,9 @@ $KUMOKEEP_DATA_DIR/
 - **Second factor:** TOTP and **WebAuthn/passkeys**. Required for admins.
 - **Brute-force protection:** rate limits per IP and per account, with
   increasing delays, and audit-log entries for failures.
-- Every user has a **Devices** page listing sessions, app passwords and mobile
-  devices, each revocable.
+- Every user has a **Devices** page (`/devices`) listing signed-in apps with
+  their permissions and last activity, each revocable. Browser sessions and
+  app passwords will be listed there too.
 
 ## Web security
 
@@ -489,14 +490,39 @@ The user maps local folders to server folders. Defaults offered on first run:
 
 ### Desktop login
 
-Follows the OAuth pattern for native apps (RFC 8252, loopback redirect + PKCE):
+Follows the OAuth pattern for native apps (RFC 8252, loopback redirect + PKCE,
+RFC 7636). Used by the desktop app, and later the mobile app and a CLI.
 
 1. The daemon listens on a random `127.0.0.1` port and opens the browser to
-   `https://<host>/devices/authorize` with a PKCE challenge.
-2. The user, logged in to the web app with 2FA, sees the device name and the
-   requested permissions and clicks **Approve**.
-3. The browser is redirected to the loopback port with a one-time code, which the
-   daemon exchanges (with the PKCE verifier) for device tokens.
+   `https://<host>/devices/authorize?device_name=…&device_kind=desktop&scope=files
+   vault.backup&redirect_uri=http://127.0.0.1:<port>/callback&code_challenge=…
+   &code_challenge_method=S256&state=…`.
+2. The user signs in if needed (the login page returns to the approval page),
+   sees the device name (editable), what it will be able to do and a warning
+   not to approve requests received by email, and clicks **Allow** or **Deny**.
+   Vault backup is an opt-in checkbox, never pre-ticked.
+3. The browser is sent to the loopback port with a one-time code (2 minutes),
+   which the daemon exchanges at `POST /api/v1/devices/token` with the PKCE
+   verifier for an access token (`kka_…`, 15 minutes) and a refresh token
+   (`kkr_…`, 30 days).
+
+Rules that make it safe:
+
+- **Loopback only.** The redirect URI must be `http://127.0.0.1:<port>` or
+  `http://[::1]:<port>`; `localhost` and anything else are refused, on Deny too,
+  so the page is never an open redirect. A code can therefore only reach a
+  program on the computer where the user clicked Allow.
+- **PKCE and single use.** A code is consumed before the verifier is checked, so
+  a wrong guess burns it. The redirect URI must match the approved one.
+- **Refresh rotation with reuse detection.** Each refresh returns a new pair
+  and invalidates the old refresh token. If a used refresh token is presented
+  again, it was copied: the device is revoked and the event audited.
+- **Scopes.** Device tokens only reach routes for their scopes (`files` covers
+  files, trash, usage, sync and uploads). Account administration and device
+  management need a browser session, so a stolen device token can't approve
+  new devices or sign out the others.
+- Tokens and codes are stored as SHA-256 hashes; the `kka_`/`kkr_` prefixes
+  make leaked tokens recognisable to secret scanners.
 
 The KumoKeep password is never typed into the desktop app. Tokens are stored via
 the Secret Service API (GNOME Keyring, KWallet) using `go-keyring`. On machines
@@ -576,9 +602,10 @@ Environment variables (a config file may be added later):
 2. **Files + sync API:**
    - *Done:* node index, change journal, files/trash/usage API, sync snapshot,
      changes and events, tus uploads, quotas, trash expiry.
-   - *Next:* device tokens and browser device approval, app passwords and
-     WebDAV, share links, the web Files UI, rescans to pick up files changed
-     on disk outside KumoKeep, journal pruning.
+   - *Done:* device login (browser approval, PKCE, rotating tokens, scopes)
+     and the Devices page.
+   - *Next:* app passwords and WebDAV, share links, the web Files UI, rescans
+     to pick up files changed on disk outside KumoKeep, journal pruning.
 3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
    folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
    AUR package. Notes and photos already sync as plain folders at this point.

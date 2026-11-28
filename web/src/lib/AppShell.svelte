@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
+	import { page } from '$app/state';
 	import type { User } from './api';
 	import Icon, { type IconName } from './Icon.svelte';
 	import LanguageSelect from './LanguageSelect.svelte';
@@ -31,6 +32,13 @@
 					<span class="soon">{m.nav_coming_soon()}</span>
 				</span>
 			{/each}
+		</nav>
+
+		<nav aria-label={m.nav_settings_label()}>
+			<a class="nav-item link" href="/devices" aria-current={page.url.pathname.startsWith('/devices') ? 'page' : undefined}>
+				<Icon name="laptop" />
+				{m.nav_devices()}
+			</a>
 		</nav>
 
 		<div class="bottom">
@@ -100,7 +108,19 @@
 		color: var(--muted);
 		font-weight: 500;
 	}
-	.soon {
+	.nav-item.link {
+		color: var(--text-2);
+		text-decoration: none;
+	}
+	.nav-item.link:hover {
+		background: var(--raised-hover);
+		color: var(--text);
+	}
+	.nav-item.link[aria-current='page'] {
+		background: var(--selected);
+		color: var(--text);
+	}
+		.soon {
 		margin-left: auto;
 		padding: 0 6px;
 		border-radius: 5px;

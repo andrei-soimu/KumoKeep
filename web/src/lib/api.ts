@@ -46,10 +46,41 @@ export type ErrorCode =
 	| 'checksum_mismatch'
 	| 'invalid_upload'
 	| 'invalid_cursor'
+	| 'invalid_redirect_uri'
+	| 'invalid_scope'
+	| 'invalid_code_challenge'
+	| 'invalid_device_name'
+	| 'invalid_device_kind'
+	| 'invalid_grant'
+	| 'insufficient_scope'
 	| 'network' // client-side: the server couldn't be reached
 	| 'unknown'; // client-side: a code this client doesn't know yet
 
 export type ErrorParams = Record<string, string | number>;
+
+export type DeviceKind = 'desktop' | 'mobile' | 'cli';
+
+export type Device = {
+	id: string;
+	name: string;
+	kind: DeviceKind;
+	scopes: string[];
+	created_at: string;
+	last_seen_at: string;
+	last_ip: string;
+};
+
+/** The approval page's request; see POST /devices/authorize in api/openapi.yaml. */
+export type DeviceAuthorization = {
+	device_name: string;
+	device_kind: string;
+	scopes: string[];
+	redirect_uri: string;
+	code_challenge: string;
+	code_challenge_method: string;
+	state: string;
+	approve: boolean;
+};
 
 export class ApiError extends Error {
 	constructor(
@@ -88,6 +119,10 @@ export const api = {
 	login: (login: string, password: string) =>
 		request<User>('POST', '/auth/login', { login, password }),
 	logout: () => request<void>('POST', '/auth/logout'),
+	authorizeDevice: (req: DeviceAuthorization) =>
+		request<{ redirect_url: string }>('POST', '/devices/authorize', req),
+	devices: () => request<{ devices: Device[] }>('GET', '/devices'),
+	revokeDevice: (id: string) => request<void>('DELETE', `/devices/${encodeURIComponent(id)}`),
 	register: (invite: string, username: string, email: string, password: string, locale: Locale) =>
 		request<User>('POST', '/auth/register', { invite, username, email, password, locale })
 };

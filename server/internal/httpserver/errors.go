@@ -21,6 +21,7 @@ var statusByCode = map[string]int{
 	"upload_too_large":       http.StatusRequestEntityTooLarge,
 	"upload_busy":            http.StatusLocked,
 	"quota_exceeded":         http.StatusInsufficientStorage,
+	"insufficient_scope":     http.StatusForbidden,
 }
 
 // fail writes the response for err: a translatable error with its status, or

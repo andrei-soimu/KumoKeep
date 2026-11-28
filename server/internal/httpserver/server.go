@@ -23,6 +23,7 @@ type Server struct {
 
 	loginByIP      *rateLimiter
 	loginByAccount *rateLimiter
+	tokenByIP      *rateLimiter
 }
 
 func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, log *slog.Logger) *Server {
@@ -33,6 +34,7 @@ func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, log
 		log:            log,
 		loginByIP:      newRateLimiter(20, loginWindow),
 		loginByAccount: newRateLimiter(5, loginWindow),
+		tokenByIP:      newRateLimiter(60, loginWindow),
 	}
 }
 
@@ -42,35 +44,42 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("GET /api/v1/health", s.handleHealth)
 	api.HandleFunc("POST /api/v1/auth/login", s.handleLogin)
 	api.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
-	api.Handle("POST /api/v1/auth/logout", s.requireUser(s.handleLogout))
+	api.Handle("POST /api/v1/auth/logout", s.requireSession(s.handleLogout))
 	api.Handle("GET /api/v1/me", s.requireUser(s.handleMe))
 	api.Handle("PATCH /api/v1/me", s.requireUser(s.handleUpdateMe))
 	api.Handle("POST /api/v1/admin/invites", s.requireAdmin(s.handleCreateInvite))
 
+	// Devices (docs/ARCHITECTURE.md#desktop-login)
+	api.Handle("POST /api/v1/devices/authorize", s.requireSession(s.handleDeviceAuthorize))
+	api.HandleFunc("POST /api/v1/devices/token", s.handleDeviceToken)
+	api.Handle("GET /api/v1/devices", s.requireSession(s.handleListDevices))
+	api.Handle("DELETE /api/v1/devices/current", s.requireUser(s.handleRevokeCurrentDevice))
+	api.Handle("DELETE /api/v1/devices/{id}", s.requireSession(s.handleRevokeDevice))
+
 	// Files (docs/ARCHITECTURE.md#sync-api)
-	api.Handle("GET /api/v1/files", s.requireUser(s.handleResolve))
-	api.Handle("GET /api/v1/files/{id}", s.requireUser(s.handleGetNode))
-	api.Handle("PATCH /api/v1/files/{id}", s.requireUser(s.handleMoveNode))
-	api.Handle("DELETE /api/v1/files/{id}", s.requireUser(s.handleTrashNode))
-	api.Handle("GET /api/v1/files/{id}/children", s.requireUser(s.handleChildren))
-	api.Handle("POST /api/v1/files/{id}/children", s.requireUser(s.handleCreateChild))
-	api.Handle("GET /api/v1/files/{id}/content", s.requireUser(s.handleDownload))
-	api.Handle("GET /api/v1/trash", s.requireUser(s.handleListTrash))
-	api.Handle("POST /api/v1/trash/{id}/restore", s.requireUser(s.handleRestore))
-	api.Handle("DELETE /api/v1/trash/{id}", s.requireUser(s.handlePurge))
-	api.Handle("GET /api/v1/usage", s.requireUser(s.handleUsage))
+	api.Handle("GET /api/v1/files", s.requireScope(auth.ScopeFiles, s.handleResolve))
+	api.Handle("GET /api/v1/files/{id}", s.requireScope(auth.ScopeFiles, s.handleGetNode))
+	api.Handle("PATCH /api/v1/files/{id}", s.requireScope(auth.ScopeFiles, s.handleMoveNode))
+	api.Handle("DELETE /api/v1/files/{id}", s.requireScope(auth.ScopeFiles, s.handleTrashNode))
+	api.Handle("GET /api/v1/files/{id}/children", s.requireScope(auth.ScopeFiles, s.handleChildren))
+	api.Handle("POST /api/v1/files/{id}/children", s.requireScope(auth.ScopeFiles, s.handleCreateChild))
+	api.Handle("GET /api/v1/files/{id}/content", s.requireScope(auth.ScopeFiles, s.handleDownload))
+	api.Handle("GET /api/v1/trash", s.requireScope(auth.ScopeFiles, s.handleListTrash))
+	api.Handle("POST /api/v1/trash/{id}/restore", s.requireScope(auth.ScopeFiles, s.handleRestore))
+	api.Handle("DELETE /api/v1/trash/{id}", s.requireScope(auth.ScopeFiles, s.handlePurge))
+	api.Handle("GET /api/v1/usage", s.requireScope(auth.ScopeFiles, s.handleUsage))
 
 	// Sync
-	api.Handle("GET /api/v1/sync/snapshot", s.requireUser(s.handleSnapshot))
-	api.Handle("GET /api/v1/sync/changes", s.requireUser(s.handleChanges))
-	api.Handle("GET /api/v1/sync/events", s.requireUser(s.handleSyncEvents))
+	api.Handle("GET /api/v1/sync/snapshot", s.requireScope(auth.ScopeFiles, s.handleSnapshot))
+	api.Handle("GET /api/v1/sync/changes", s.requireScope(auth.ScopeFiles, s.handleChanges))
+	api.Handle("GET /api/v1/sync/events", s.requireScope(auth.ScopeFiles, s.handleSyncEvents))
 
 	// Resumable uploads (tus 1.0.0)
 	api.HandleFunc("OPTIONS /api/v1/uploads", s.handleUploadOptions)
-	api.Handle("POST /api/v1/uploads", s.requireUser(s.handleCreateUpload))
-	api.Handle("HEAD /api/v1/uploads/{id}", s.requireUser(s.handleUploadHead))
-	api.Handle("PATCH /api/v1/uploads/{id}", s.requireUser(s.handleUploadPatch))
-	api.Handle("DELETE /api/v1/uploads/{id}", s.requireUser(s.handleUploadDelete))
+	api.Handle("POST /api/v1/uploads", s.requireScope(auth.ScopeFiles, s.handleCreateUpload))
+	api.Handle("HEAD /api/v1/uploads/{id}", s.requireScope(auth.ScopeFiles, s.handleUploadHead))
+	api.Handle("PATCH /api/v1/uploads/{id}", s.requireScope(auth.ScopeFiles, s.handleUploadPatch))
+	api.Handle("DELETE /api/v1/uploads/{id}", s.requireScope(auth.ScopeFiles, s.handleUploadDelete))
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")
 	})

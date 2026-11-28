@@ -78,6 +78,13 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	checksum_mismatch: () => m.error_checksum_mismatch(),
 	invalid_upload: () => m.error_invalid_upload(),
 	invalid_cursor: () => m.error_invalid_cursor(),
+	invalid_redirect_uri: () => m.error_invalid_redirect_uri(),
+	invalid_scope: () => m.error_invalid_scope(),
+	invalid_code_challenge: () => m.error_invalid_code_challenge(),
+	invalid_device_name: (p) => m.error_invalid_device_name({ max: n(p.max, 64) }),
+	invalid_device_kind: () => m.error_invalid_device_kind(),
+	invalid_grant: () => m.error_invalid_grant(),
+	insufficient_scope: () => m.error_insufficient_scope(),
 	network: () => m.error_network(),
 	unknown: () => m.error_unknown()
 };
@@ -88,4 +95,38 @@ export function errorMessage(err: unknown): string {
 		return (errorMessages[err.code] ?? errorMessages.unknown)(err.params);
 	}
 	return errorMessages.unknown({});
+}
+
+/** A date like "29 Nov 2026" / "29 nov 2026". */
+export function formatDate(iso: string, locale: Locale = getLocale()): string {
+	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso));
+}
+
+/** A relative time like "3 hours ago" / "3 ore fa". */
+export function formatRelative(iso: string, locale: Locale = getLocale(), now = Date.now()): string {
+	const secs = (new Date(iso).getTime() - now) / 1000;
+	const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+	const steps: [Intl.RelativeTimeFormatUnit, number][] = [
+		['second', 60],
+		['minute', 60],
+		['hour', 24],
+		['day', 30],
+		['month', 12],
+		['year', Infinity]
+	];
+	let v = secs;
+	for (const [unit, size] of steps) {
+		if (Math.abs(v) < size) return rtf.format(Math.round(v), unit);
+		v /= size;
+	}
+	return rtf.format(Math.round(v), 'year');
+}
+
+/**
+ * A same-site path to continue to after signing in, or "/". Rejects anything
+ * that could leave the site ("//evil.example", "/\\evil", "https://...").
+ */
+export function safeNext(raw: string | null | undefined): string {
+	if (!raw || !raw.startsWith('/') || raw.startsWith('//') || raw.startsWith('/\\')) return '/';
+	return raw;
 }

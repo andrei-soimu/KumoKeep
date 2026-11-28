@@ -25,6 +25,40 @@ type Change struct {
 	CreatedAt int64
 }
 
+type Device struct {
+	ID         string
+	UserID     string
+	Name       string
+	Kind       string
+	Scopes     string
+	CreatedAt  int64
+	LastSeenAt int64
+	LastIP     string
+	RevokedAt  sql.NullInt64
+}
+
+type DeviceAuthCode struct {
+	CodeHash      []byte
+	UserID        string
+	DeviceName    string
+	DeviceKind    string
+	Scopes        string
+	RedirectURI   string
+	CodeChallenge string
+	CreatedAt     int64
+	ExpiresAt     int64
+	UsedAt        sql.NullInt64
+}
+
+type DeviceToken struct {
+	TokenHash []byte
+	DeviceID  string
+	Kind      string
+	CreatedAt int64
+	ExpiresAt int64
+	UsedAt    sql.NullInt64
+}
+
 type Invite struct {
 	TokenHash []byte
 	CreatedBy string

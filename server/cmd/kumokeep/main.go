@@ -163,6 +163,8 @@ func cleanupLoop(ctx context.Context, svc *services) {
 	for {
 		n, err := svc.auth.CleanupExpiredSessions(ctx)
 		report("removed expired sessions", n, err)
+		n, err = svc.auth.CleanupExpiredDeviceTokens(ctx)
+		report("removed expired device tokens", n, err)
 		u, err := svc.files.CleanupExpiredUploads(ctx)
 		report("removed expired uploads", int64(u), err)
 		p, err := svc.files.PurgeExpiredTrash(ctx)
