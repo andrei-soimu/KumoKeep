@@ -72,8 +72,12 @@ func TestDuplicateUser(t *testing.T) {
 	}
 	n.Username = "BOB2"
 	n.Email = "BOB@example.com"
-	if _, err := s.CreateUser(ctx, n); err != ErrUserExists {
+	if _, err := s.CreateUser(ctx, n); err != ErrEmailTaken {
 		t.Fatalf("duplicate email: %v", err)
+	}
+	n.Username, n.Email = "Bob", "bob3@example.com"
+	if _, err := s.CreateUser(ctx, n); err != ErrUsernameTaken {
+		t.Fatalf("duplicate username: %v", err)
 	}
 }
 
@@ -129,5 +133,25 @@ func TestInviteRegistration(t *testing.T) {
 	n.Username, n.Email = "dave2", "dave2@example.com"
 	if _, _, err := s.Register(ctx, inv, n, meta); err != ErrInvalidInvite {
 		t.Fatalf("reused invite: %v", err)
+	}
+}
+
+func TestLocale(t *testing.T) {
+	ctx := context.Background()
+	s := newTestService(t)
+	n := NewUser{Username: "frank", Email: "frank@example.com", Password: "a very good password", Role: RoleUser}
+	u, err := s.CreateUser(ctx, n)
+	if err != nil || u.Locale != "en" {
+		t.Fatalf("default locale: %q %v", u.Locale, err)
+	}
+	if u, err = s.SetLocale(ctx, u.ID, "it"); err != nil || u.Locale != "it" {
+		t.Fatalf("set it: %q %v", u.Locale, err)
+	}
+	if _, err := s.SetLocale(ctx, u.ID, "xx"); err != ErrInvalidLocale {
+		t.Fatalf("set invalid: %v", err)
+	}
+	n.Username, n.Email, n.Locale = "gina", "gina@example.com", "de"
+	if _, err := s.CreateUser(ctx, n); err != ErrInvalidLocale {
+		t.Fatalf("create with invalid locale: %v", err)
 	}
 }

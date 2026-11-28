@@ -189,3 +189,101 @@ func TestAdminOnlyInvites(t *testing.T) {
 		t.Fatalf("me after register: %d", resp.StatusCode)
 	}
 }
+
+// registerInvite logs in as a fresh admin and returns a new invite token.
+func (e *testEnv) registerInvite(t *testing.T) string {
+	t.Helper()
+	if _, err := e.auth.CreateUser(context.Background(), auth.NewUser{
+		Username: "admin", Email: "admin@example.com", Password: "a very good password", Role: auth.RoleAdmin,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e.do(t, "POST", "/api/v1/auth/login", `{"login":"admin","password":"a very good password"}`, nil)
+	resp := e.do(t, "POST", "/api/v1/admin/invites", `{}`, nil)
+	var inv struct{ Token string }
+	json.NewDecoder(resp.Body).Decode(&inv)
+	jar, _ := cookiejar.New(nil)
+	e.client = &http.Client{Jar: jar}
+	return inv.Token
+}
+
+func decodeError(t *testing.T, resp *http.Response) apiError {
+	t.Helper()
+	var ae apiError
+	if err := json.NewDecoder(resp.Body).Decode(&ae); err != nil {
+		t.Fatal(err)
+	}
+	return ae
+}
+
+func TestRegisterErrorCodes(t *testing.T) {
+	e := newTestEnv(t)
+	inv := e.registerInvite(t)
+
+	resp := e.do(t, "POST", "/api/v1/auth/register",
+		`{"invite":"`+inv+`","username":"newbie","email":"new@example.com","password":"short"}`, nil)
+	ae := decodeError(t, resp)
+	if resp.StatusCode != 400 || ae.Error != "password_too_short" || ae.Field != "password" || ae.Params["min"] != float64(12) {
+		t.Fatalf("short password: %d %+v", resp.StatusCode, ae)
+	}
+
+	resp = e.do(t, "POST", "/api/v1/auth/register",
+		`{"invite":"`+inv+`","username":"admin","email":"new@example.com","password":"a very good password"}`, nil)
+	if ae := decodeError(t, resp); resp.StatusCode != 409 || ae.Error != "username_taken" || ae.Field != "username" {
+		t.Fatalf("taken username: %d %+v", resp.StatusCode, ae)
+	}
+
+	resp = e.do(t, "POST", "/api/v1/auth/register",
+		`{"invite":"`+inv+`","username":"newbie","email":"new@example.com","password":"a very good password","locale":"de"}`, nil)
+	if ae := decodeError(t, resp); resp.StatusCode != 400 || ae.Error != "invalid_locale" {
+		t.Fatalf("bad locale: %d %+v", resp.StatusCode, ae)
+	}
+}
+
+func TestRegisterLocaleFromAcceptLanguage(t *testing.T) {
+	e := newTestEnv(t)
+	inv := e.registerInvite(t)
+	resp := e.do(t, "POST", "/api/v1/auth/register",
+		`{"invite":"`+inv+`","username":"marco","email":"marco@example.com","password":"a very good password"}`,
+		map[string]string{"Accept-Language": "it-IT,it;q=0.9,en;q=0.5"})
+	var u userDTO
+	json.NewDecoder(resp.Body).Decode(&u)
+	if resp.StatusCode != 201 || u.Locale != "it" {
+		t.Fatalf("register: %d locale=%q", resp.StatusCode, u.Locale)
+	}
+}
+
+func TestUpdateMeLocale(t *testing.T) {
+	e := newTestEnv(t)
+	e.registerInvite(t) // creates admin
+	e.do(t, "POST", "/api/v1/auth/login", `{"login":"admin","password":"a very good password"}`, nil)
+
+	resp := e.do(t, "PATCH", "/api/v1/me", `{"locale":"it"}`, nil)
+	var u userDTO
+	json.NewDecoder(resp.Body).Decode(&u)
+	if resp.StatusCode != 200 || u.Locale != "it" {
+		t.Fatalf("patch: %d %q", resp.StatusCode, u.Locale)
+	}
+	resp = e.do(t, "GET", "/api/v1/me", "", nil)
+	json.NewDecoder(resp.Body).Decode(&u)
+	if u.Locale != "it" {
+		t.Fatalf("not persisted: %q", u.Locale)
+	}
+	resp = e.do(t, "PATCH", "/api/v1/me", `{"locale":"klingon"}`, nil)
+	if ae := decodeError(t, resp); resp.StatusCode != 400 || ae.Error != "invalid_locale" || ae.Field != "locale" {
+		t.Fatalf("invalid: %d %+v", resp.StatusCode, ae)
+	}
+}
+
+func TestRateLimitedHasRetryParam(t *testing.T) {
+	e := newTestEnv(t)
+	body := `{"login":"victim","password":"wrong password!"}`
+	for i := 0; i < 5; i++ {
+		e.do(t, "POST", "/api/v1/auth/login", body, nil)
+	}
+	resp := e.do(t, "POST", "/api/v1/auth/login", body, nil)
+	ae := decodeError(t, resp)
+	if resp.StatusCode != 429 || ae.Params["retry_after_seconds"] != float64(900) || resp.Header.Get("Retry-After") != "900" {
+		t.Fatalf("rate limited: %d %+v", resp.StatusCode, ae)
+	}
+}

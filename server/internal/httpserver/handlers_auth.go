@@ -4,11 +4,13 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/andrei-soimu/KumoKeep/server/internal/auth"
 	"github.com/andrei-soimu/KumoKeep/server/internal/db/store"
+	"github.com/andrei-soimu/KumoKeep/server/internal/locale"
 )
 
 type userDTO struct {
@@ -16,11 +18,40 @@ type userDTO struct {
 	Username  string    `json:"username"`
 	Email     string    `json:"email"`
 	Role      string    `json:"role"`
+	Locale    string    `json:"locale"`
 	CreatedAt time.Time `json:"created_at"`
 }
 
 func toUserDTO(u store.User) userDTO {
-	return userDTO{ID: u.ID, Username: u.Username, Email: u.Email, Role: u.Role, CreatedAt: time.Unix(u.CreatedAt, 0).UTC()}
+	return userDTO{ID: u.ID, Username: u.Username, Email: u.Email, Role: u.Role, Locale: u.Locale,
+		CreatedAt: time.Unix(u.CreatedAt, 0).UTC()}
+}
+
+// writeAuthError maps service errors to responses, returning false if err is
+// not one it knows (the caller then reports an internal error).
+func writeAuthError(w http.ResponseWriter, err error) bool {
+	var fe *auth.FieldError
+	switch {
+	case errors.Is(err, auth.ErrUsernameTaken), errors.Is(err, auth.ErrEmailTaken):
+		errors.As(err, &fe)
+		writeFieldError(w, http.StatusConflict, fe)
+	case errors.As(err, &fe):
+		writeFieldError(w, http.StatusBadRequest, fe)
+	case errors.Is(err, auth.ErrInvalidInvite):
+		writeError(w, http.StatusForbidden, "invalid_invite", err.Error())
+	default:
+		return false
+	}
+	return true
+}
+
+func writeRateLimited(w http.ResponseWriter, retryAfter time.Duration) {
+	secs := int(retryAfter / time.Second)
+	w.Header().Set("Retry-After", strconv.Itoa(secs))
+	writeJSON(w, http.StatusTooManyRequests, apiError{
+		Error: "rate_limited", Message: "too many attempts, try again later",
+		Params: map[string]any{"retry_after_seconds": secs},
+	})
 }
 
 func (s *Server) setSessionCookie(w http.ResponseWriter, token string) {
@@ -62,8 +93,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// so an attacker can't lock out a user from a single IP indefinitely.
 	if !s.loginByIP.Allow(meta.IP) || s.loginByAccount.Blocked(account) {
 		s.auth.Audit(r.Context(), "", "login.rate_limited", meta, map[string]any{"login": account})
-		w.Header().Set("Retry-After", "900")
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many login attempts, try again later")
+		writeRateLimited(w, loginWindow)
 		return
 	}
 
@@ -96,6 +126,26 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, toUserDTO(u))
 }
 
+func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Locale *string `json:"locale"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	u, _ := auth.UserFrom(r.Context())
+	if req.Locale != nil {
+		var err error
+		if u, err = s.auth.SetLocale(r.Context(), u.ID, *req.Locale); err != nil {
+			if !writeAuthError(w, err) {
+				s.internalError(w, r, err)
+			}
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, toUserDTO(u))
+}
+
 func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Email        string `json:"email"`
@@ -111,12 +161,10 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	admin, _ := auth.UserFrom(r.Context())
 	ttl := time.Duration(req.ExpiresHours) * time.Hour
 	token, expires, err := s.auth.CreateInvite(r.Context(), admin, req.Email, req.Role, ttl, s.clientMeta(r))
-	if errors.Is(err, auth.ErrInvalidRole) || errors.Is(err, auth.ErrInvalidEmail) {
-		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
-		return
-	}
 	if err != nil {
-		s.internalError(w, r, err)
+		if !writeAuthError(w, err) {
+			s.internalError(w, r, err)
+		}
 		return
 	}
 	link := s.cfg.BaseURL.JoinPath("register")
@@ -134,32 +182,27 @@ func (s *Server) handleRegister(w http.ResponseWriter, r *http.Request) {
 		Username string `json:"username"`
 		Email    string `json:"email"`
 		Password string `json:"password"`
+		Locale   string `json:"locale"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
 	meta := s.clientMeta(r)
 	if !s.loginByIP.Allow(meta.IP) {
-		writeError(w, http.StatusTooManyRequests, "rate_limited", "too many attempts, try again later")
+		writeRateLimited(w, loginWindow)
 		return
 	}
+	// The client sends the language the page was shown in; otherwise use the browser's.
+	if req.Locale == "" {
+		req.Locale = locale.FromAcceptLanguage(r.Header.Get("Accept-Language"))
+	}
 	token, u, err := s.auth.Register(r.Context(), req.Invite, auth.NewUser{
-		Username: req.Username, Email: req.Email, Password: req.Password,
+		Username: req.Username, Email: req.Email, Password: req.Password, Locale: req.Locale,
 	}, meta)
-	switch {
-	case errors.Is(err, auth.ErrInvalidInvite):
-		writeError(w, http.StatusForbidden, "invalid_invite", err.Error())
-		return
-	case errors.Is(err, auth.ErrUserExists):
-		writeError(w, http.StatusConflict, "user_exists", err.Error())
-		return
-	case errors.Is(err, auth.ErrInvalidUsername), errors.Is(err, auth.ErrInvalidEmail),
-		errors.Is(err, auth.ErrPasswordTooShort), errors.Is(err, auth.ErrPasswordTooLong),
-		errors.Is(err, auth.ErrInviteEmail):
-		writeError(w, http.StatusBadRequest, "invalid_input", err.Error())
-		return
-	case err != nil:
-		s.internalError(w, r, err)
+	if err != nil {
+		if !writeAuthError(w, err) {
+			s.internalError(w, r, err)
+		}
 		return
 	}
 	s.setSessionCookie(w, token)

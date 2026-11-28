@@ -11,6 +11,9 @@ info:
     Web clients authenticate with the session cookie set by `login` and
     `register`. Mobile token authentication will be added later.
     Request bodies must be `application/json`.
+
+    Errors never contain text meant for users. Clients translate the `error`
+    code (see `ErrorCode`), using `field` and `params` where present.
   license:
     name: AGPL-3.0-or-later
     identifier: AGPL-3.0-or-later
@@ -84,6 +87,9 @@ paths:
                   pattern: "^[a-z0-9][a-z0-9._-]{2,31}$"
                 email: { type: string, format: email }
                 password: { type: string, format: password, minLength: 12 }
+                locale:
+                  $ref: "#/components/schemas/Locale"
+                  description: Language the page was shown in. If omitted, chosen from `Accept-Language`.
       responses:
         "201":
           description: Account created. Sets the session cookie.
@@ -113,6 +119,26 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/User" }
+        "401": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateMe
+      summary: Update the authenticated user's settings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                locale: { $ref: "#/components/schemas/Locale" }
+      responses:
+        "200":
+          description: Updated user
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/User" }
+        "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
 
   /admin/invites:
@@ -167,26 +193,84 @@ components:
       enum: [admin, user]
       default: user
 
+    Locale:
+      type: string
+      enum: [en, it]
+      description: UI language. English is the fallback.
+
     User:
       type: object
-      required: [id, username, email, role, created_at]
+      required: [id, username, email, role, locale, created_at]
       properties:
         id: { type: string, format: uuid }
         username: { type: string }
         email: { type: string, format: email }
         role: { $ref: "#/components/schemas/Role" }
+        locale: { $ref: "#/components/schemas/Locale" }
         created_at: { type: string, format: date-time }
+
+    ErrorCode:
+      type: string
+      description: |
+        Stable error codes. Clients map each to a translated message.
+
+        | Code | Status | field | params |
+        |---|---|---|---|
+        | `bad_request` | 400 | | |
+        | `password_too_short` | 400 | `password` | `min` |
+        | `password_too_long` | 400 | `password` | `max` (bytes) |
+        | `invalid_username` | 400 | `username` | `min`, `max` |
+        | `invalid_email` | 400 | `email` | |
+        | `invalid_role` | 400 | `role` | |
+        | `invalid_locale` | 400 | `locale` | |
+        | `invite_email_mismatch` | 400 | `email` | |
+        | `invalid_credentials` | 401 | | |
+        | `unauthenticated` | 401 | | |
+        | `forbidden` | 403 | | |
+        | `invalid_invite` | 403 | | |
+        | `not_found` | 404 | | |
+        | `username_taken` | 409 | `username` | |
+        | `email_taken` | 409 | `email` | |
+        | `too_large` | 413 | | |
+        | `unsupported_media_type` | 415 | | |
+        | `rate_limited` | 429 | | `retry_after_seconds` |
+        | `internal` | 500 | | |
+      enum:
+        - bad_request
+        - password_too_short
+        - password_too_long
+        - invalid_username
+        - invalid_email
+        - invalid_role
+        - invalid_locale
+        - invite_email_mismatch
+        - invalid_credentials
+        - unauthenticated
+        - forbidden
+        - invalid_invite
+        - not_found
+        - username_taken
+        - email_taken
+        - too_large
+        - unsupported_media_type
+        - rate_limited
+        - internal
 
     Error:
       type: object
       required: [error, message]
       properties:
-        error:
-          type: string
-          description: Stable machine-readable code, e.g. `invalid_credentials`.
+        error: { $ref: "#/components/schemas/ErrorCode" }
         message:
           type: string
-          description: Human-readable explanation.
+          description: English explanation for developers and logs. Never show it to users.
+        field:
+          type: string
+          description: The request field the error is about, if any.
+        params:
+          type: object
+          additionalProperties: true
+          description: "Values for the translated message, e.g. `{\"min\": 12}`."
 
   responses:
     Error:

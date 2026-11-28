@@ -30,11 +30,7 @@ const (
 	MaxPasswordLen = 1024 // bytes; bounds hashing work for hostile input
 )
 
-var (
-	ErrPasswordTooShort = fmt.Errorf("password must be at least %d characters", MinPasswordLen)
-	ErrPasswordTooLong  = fmt.Errorf("password must be at most %d bytes", MaxPasswordLen)
-	errInvalidHash      = errors.New("invalid password hash format")
-)
+var errInvalidHash = errors.New("invalid password hash format")
 
 // hashSlots caps concurrent Argon2 computations so a burst of login attempts
 // can't exhaust memory (each hash uses Params.Memory).

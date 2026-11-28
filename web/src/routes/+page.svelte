@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, ApiError, type User } from '#lib';
+	import { api, errorMessage, followUserLocale, LanguageSelect, m, type User } from '#lib';
 
 	let user = $state<User | null>(null);
 	let loading = $state(true);
@@ -10,7 +10,10 @@
 	$effect(() => {
 		api
 			.me()
-			.then((u) => (user = u))
+			.then((u) => {
+				user = u;
+				followUserLocale(u);
+			})
 			.catch(() => (user = null))
 			.finally(() => (loading = false));
 	});
@@ -19,10 +22,12 @@
 		e.preventDefault();
 		error = '';
 		try {
-			user = await api.login(login, password);
+			const u = await api.login(login, password);
 			password = '';
+			user = u;
+			followUserLocale(u);
 		} catch (err) {
-			error = err instanceof ApiError ? err.message : 'Could not reach the server';
+			error = errorMessage(err);
 		}
 	}
 
@@ -40,41 +45,28 @@
 	<h1>KumoKeep</h1>
 
 	{#if loading}
-		<p>Loading…</p>
+		<p>{m.common_loading()}</p>
 	{:else if user}
-		<p>Signed in as <strong>{user.username}</strong> ({user.role}).</p>
-		<button onclick={logout}>Sign out</button>
+		<p>{m.home_signed_in_as({ username: user.username })}</p>
+		<p>{user.role === 'admin' ? m.home_role_admin() : m.home_role_user()}</p>
+		<button onclick={logout}>{m.logout_button()}</button>
 	{:else}
+		<h2>{m.login_title()}</h2>
 		<form onsubmit={submit}>
 			<label>
-				Username or email
+				{m.login_username_label()}
 				<input bind:value={login} autocomplete="username" required />
 			</label>
 			<label>
-				Password
+				{m.login_password_label()}
 				<input type="password" bind:value={password} autocomplete="current-password" required />
 			</label>
 			{#if error}<p class="error" role="alert">{error}</p>{/if}
-			<button type="submit">Sign in</button>
+			<button type="submit">{m.login_submit()}</button>
 		</form>
 	{/if}
-</main>
 
-<style>
-	main {
-		max-width: 22rem;
-		margin: 4rem auto;
-		font-family: system-ui, sans-serif;
-	}
-	form {
-		display: grid;
-		gap: 0.75rem;
-	}
-	label {
-		display: grid;
-		gap: 0.25rem;
-	}
-	.error {
-		color: #b00020;
-	}
-</style>
+	{#if !loading}
+		<footer><LanguageSelect {user} /></footer>
+	{/if}
+</main>

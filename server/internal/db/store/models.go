@@ -48,4 +48,5 @@ type User struct {
 	CreatedAt    int64
 	UpdatedAt    int64
 	DisabledAt   sql.NullInt64
+	Locale       string
 }

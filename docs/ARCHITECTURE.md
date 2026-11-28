@@ -208,17 +208,21 @@ $KUMOKEEP_DATA_DIR/
 ## Localisation
 
 Supported languages: **English** (`en`, source language and fallback) and
-**Italian** (`it`). Adding a language means adding one catalog file per client;
-no code changes.
+**Italian** (`it`). Adding a language means adding one catalog file per client
+and its code to the supported lists (`server/internal/locale`,
+`web/project.inlang/settings.json`, `scripts/check-i18n.mjs`).
 
 ### Principles
 
 - **English is the source.** Every string is written in English first; other
   languages translate from it. A missing translation falls back to English, and
-  CI fails if a catalog is missing keys or has extra ones.
-- **Keys are stable identifiers** (`files.upload.button`), never the English text,
-  so fixing English wording doesn't invalidate translations.
-- **Plurals and parameters use ICU-style messages** (`{count, plural, one {# elemento} other {# elementi}}`),
+  CI (`scripts/check-i18n.mjs`) fails if a catalog is missing keys, has extra
+  or empty ones, or uses different `{placeholders}` than English.
+- **Keys are stable identifiers** in snake_case, prefixed by area
+  (`login_submit`, `error_email_taken`), never the English text, so fixing
+  English wording doesn't invalidate translations. (Paraglide turns each key
+  into a function, `m.login_submit()`, so keys must be valid identifiers.)
+- **Plurals and parameters use ICU MessageFormat** (`{count, plural, one {# elemento} other {# elementi}}`),
   never string concatenation, because word order and plural rules differ between languages.
 - **Dates, numbers and sizes** are formatted by the platform's locale APIs
   (`Intl` in the browser, `intl` in Flutter, `golang.org/x/text` in Go), never by hand.
@@ -233,6 +237,8 @@ no code changes.
 1. The user's saved preference (`users.locale`, set in account settings).
 2. Otherwise, the best match from the browser's or device's languages
    (`Accept-Language`, `navigator.languages`, the OS locale, `LANG` on Linux).
+   The web app remembers the first detected or chosen language in
+   `localStorage`.
 3. Otherwise, English.
 
 The preference is stored on the server, so it follows the user across web,
@@ -243,12 +249,16 @@ knows who the user is, use step 2 and offer a language switcher.
 
 | Component | Library | Catalogs |
 |---|---|---|
-| Web app | **Paraglide JS** (inlang): compiled, type-safe message functions; only used messages end up in the bundle | `web/messages/{en,it}.json` |
+| Web app | **Paraglide JS** (inlang) with the ICU MessageFormat plugin: compiled, type-safe message functions; only used messages end up in the bundle | `web/messages/{en,it}.json` |
 | Desktop UI (Wails) | Paraglide JS, same setup as the web app | `desktop/ui/messages/{en,it}.json` |
 | Desktop daemon (tray notifications, CLI) | **go-i18n** with catalogs embedded via `go:embed`; language from `LANG` / `LC_MESSAGES` | `desktop/internal/i18n/{en,it}.toml` |
 | Server (invite and notification emails, later) | go-i18n, using the recipient's `users.locale` | `server/internal/i18n/{en,it}.toml` |
 | Mobile app | Flutter `gen-l10n` (official, ARB files) | `mobile/lib/l10n/app_{en,it}.arb` |
 | Vault | Not ours: the Bitwarden apps have their own translations, Italian included | |
+
+The inlang plugin is installed from npm (pinned in `package-lock.json`) and
+loaded from `node_modules`, not from the CDN URL the docs suggest, so builds
+never execute code fetched at build time.
 
 Each client has its own catalog in its platform's native format. Sharing one
 catalog across Svelte, Go and Flutter would need conversion tooling that isn't
@@ -544,10 +554,9 @@ Environment variables (a config file may be added later):
 
 1. **Foundation:** config, SQLite + migrations, users, invites, sessions, login,
    security middleware, web app shell. *(scaffolded)*
-   Remaining: **localisation setup**: Paraglide in `web/` with `en` and `it`
-   catalogs and the login page translated, a `users.locale` column and a
-   setting to change it, specific API error codes with `field`/`params`, and the
-   CI catalog key check.
+   Localisation set up: Paraglide with `en`/`it`, translated login and
+   registration pages, `users.locale` with a language switcher, specific API
+   error codes, CI catalog check. *(done)*
 2. **Files + sync API:** node index, change journal, tus uploads, sync
    endpoints, device tokens and browser device approval, web UI, WebDAV,
    app passwords, share links, quotas.

@@ -68,7 +68,7 @@ func (q *Queries) DeleteUserSessions(ctx context.Context, userID string) error {
 }
 
 const getSessionWithUser = `-- name: GetSessionWithUser :one
-SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_seen_at, sessions.expires_at, sessions.user_agent, sessions.ip, users.id, users.username, users.email, users.password_hash, users.role, users.quota_bytes, users.created_at, users.updated_at, users.disabled_at
+SELECT sessions.token_hash, sessions.user_id, sessions.created_at, sessions.last_seen_at, sessions.expires_at, sessions.user_agent, sessions.ip, users.id, users.username, users.email, users.password_hash, users.role, users.quota_bytes, users.created_at, users.updated_at, users.disabled_at, users.locale
 FROM sessions
 JOIN users ON users.id = sessions.user_id
 WHERE sessions.token_hash = ? AND sessions.expires_at > ?
@@ -104,6 +104,7 @@ func (q *Queries) GetSessionWithUser(ctx context.Context, arg GetSessionWithUser
 		&i.User.CreatedAt,
 		&i.User.UpdatedAt,
 		&i.User.DisabledAt,
+		&i.User.Locale,
 	)
 	return i, err
 }

@@ -21,6 +21,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/config"
 	"github.com/andrei-soimu/KumoKeep/server/internal/db"
 	"github.com/andrei-soimu/KumoKeep/server/internal/httpserver"
+	"github.com/andrei-soimu/KumoKeep/server/internal/locale"
 )
 
 var version = "dev"
@@ -149,12 +150,13 @@ func cleanupLoop(ctx context.Context, authSvc *auth.Service, log *slog.Logger) {
 
 func admin(args []string) error {
 	if len(args) == 0 || args[0] != "create" {
-		return errors.New("usage: kumokeep admin create --username NAME --email EMAIL [--role admin|user]")
+		return errors.New("usage: kumokeep admin create --username NAME --email EMAIL [--role admin|user] [--locale en|it]")
 	}
 	fs := flag.NewFlagSet("admin create", flag.ExitOnError)
 	username := fs.String("username", "", "username (required)")
 	email := fs.String("email", "", "email address (required)")
 	role := fs.String("role", auth.RoleAdmin, "role: admin or user")
+	lang := fs.String("locale", locale.Default, "language: "+strings.Join(locale.Codes(), ", "))
 	_ = fs.Parse(args[1:])
 	if *username == "" || *email == "" {
 		fs.Usage()
@@ -175,7 +177,7 @@ func admin(args []string) error {
 	}
 	defer closeDB()
 
-	u, err := authSvc.CreateUser(ctx, auth.NewUser{Username: *username, Email: *email, Password: password, Role: *role})
+	u, err := authSvc.CreateUser(ctx, auth.NewUser{Username: *username, Email: *email, Password: password, Role: *role, Locale: *lang})
 	if err != nil {
 		return err
 	}

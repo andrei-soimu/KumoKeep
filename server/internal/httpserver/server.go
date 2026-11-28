@@ -11,6 +11,9 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/web"
 )
 
+// loginWindow is the rate-limit window for login and registration attempts.
+const loginWindow = 15 * time.Minute
+
 type Server struct {
 	cfg  *config.Config
 	auth *auth.Service
@@ -25,8 +28,8 @@ func New(cfg *config.Config, authSvc *auth.Service, log *slog.Logger) *Server {
 		cfg:            cfg,
 		auth:           authSvc,
 		log:            log,
-		loginByIP:      newRateLimiter(20, 15*time.Minute),
-		loginByAccount: newRateLimiter(5, 15*time.Minute),
+		loginByIP:      newRateLimiter(20, loginWindow),
+		loginByAccount: newRateLimiter(5, loginWindow),
 	}
 }
 
@@ -38,6 +41,7 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/auth/register", s.handleRegister)
 	api.Handle("POST /api/v1/auth/logout", s.requireUser(s.handleLogout))
 	api.Handle("GET /api/v1/me", s.requireUser(s.handleMe))
+	api.Handle("PATCH /api/v1/me", s.requireUser(s.handleUpdateMe))
 	api.Handle("POST /api/v1/admin/invites", s.requireAdmin(s.handleCreateInvite))
 	api.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "no such endpoint")

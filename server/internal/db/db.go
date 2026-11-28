@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"strings"
 
 	"github.com/pressly/goose/v3"
 	"modernc.org/sqlite"
@@ -65,4 +66,23 @@ func IsUniqueViolation(err error) bool {
 		return false
 	}
 	return e.Code() == sqlite3.SQLITE_CONSTRAINT_UNIQUE || e.Code() == sqlite3.SQLITE_CONSTRAINT_PRIMARYKEY
+}
+
+// UniqueViolationColumn returns the "table.column" named in a UNIQUE
+// constraint failure, or "" if err isn't one.
+func UniqueViolationColumn(err error) string {
+	if !IsUniqueViolation(err) {
+		return ""
+	}
+	const marker = "UNIQUE constraint failed: "
+	msg := err.Error()
+	i := strings.Index(msg, marker)
+	if i < 0 {
+		return ""
+	}
+	col := msg[i+len(marker):]
+	if j := strings.IndexAny(col, " ,)"); j >= 0 {
+		col = col[:j]
+	}
+	return col
 }

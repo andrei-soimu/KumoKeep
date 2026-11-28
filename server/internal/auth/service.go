@@ -18,6 +18,7 @@ import (
 
 	"github.com/andrei-soimu/KumoKeep/server/internal/db"
 	"github.com/andrei-soimu/KumoKeep/server/internal/db/store"
+	"github.com/andrei-soimu/KumoKeep/server/internal/locale"
 )
 
 const (
@@ -30,17 +31,6 @@ const (
 	touchInterval = time.Hour
 	// MaxInviteTTL bounds how long an invite link may stay valid.
 	MaxInviteTTL = 30 * 24 * time.Hour
-)
-
-var (
-	ErrInvalidCredentials = errors.New("invalid username or password")
-	ErrUnauthenticated    = errors.New("not authenticated")
-	ErrInvalidInvite      = errors.New("invite is invalid or expired")
-	ErrUserExists         = errors.New("username or email already in use")
-	ErrInvalidUsername    = errors.New("username must be 3-32 characters: lowercase letters, digits, '.', '_' or '-', starting with a letter or digit")
-	ErrInvalidEmail       = errors.New("invalid email address")
-	ErrInvalidRole        = errors.New("role must be 'admin' or 'user'")
-	ErrInviteEmail        = errors.New("this invite is for a different email address")
 )
 
 var usernameRe = regexp.MustCompile(`^[a-z0-9][a-z0-9._-]{2,31}$`)
@@ -70,6 +60,7 @@ type NewUser struct {
 	Email    string
 	Password string
 	Role     string
+	Locale   string // empty means locale.Default
 }
 
 func (n *NewUser) normalize() error {
@@ -83,6 +74,12 @@ func (n *NewUser) normalize() error {
 	}
 	if n.Role != RoleAdmin && n.Role != RoleUser {
 		return ErrInvalidRole
+	}
+	if n.Locale == "" {
+		n.Locale = locale.Default
+	}
+	if !locale.Valid(n.Locale) {
+		return ErrInvalidLocale
 	}
 	return ValidateNewPassword(n.Password)
 }
@@ -113,11 +110,15 @@ func (s *Service) insertUser(ctx context.Context, q *store.Queries, n NewUser, h
 		Email:        n.Email,
 		PasswordHash: hash,
 		Role:         n.Role,
+		Locale:       n.Locale,
 		CreatedAt:    now,
 		UpdatedAt:    now,
 	})
 	if db.IsUniqueViolation(err) {
-		return store.User{}, ErrUserExists
+		if db.UniqueViolationColumn(err) == "users.email" {
+			return store.User{}, ErrEmailTaken
+		}
+		return store.User{}, ErrUsernameTaken
 	}
 	return u, err
 }
@@ -213,6 +214,14 @@ func (s *Service) Authenticate(ctx context.Context, token string) (store.User, e
 		}
 	}
 	return row.User, nil
+}
+
+// SetLocale changes a user's language preference.
+func (s *Service) SetLocale(ctx context.Context, userID, code string) (store.User, error) {
+	if !locale.Valid(code) {
+		return store.User{}, ErrInvalidLocale
+	}
+	return s.q.UpdateUserLocale(ctx, store.UpdateUserLocaleParams{Locale: code, UpdatedAt: s.now().Unix(), ID: userID})
 }
 
 // Logout deletes the session for token.

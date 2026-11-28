@@ -1,4 +1,4 @@
-.PHONY: all web server generate test vet vuln dev-server dev-web clean
+.PHONY: all web server generate test vet vuln i18n-check dev-server dev-web clean
 
 DIST := server/internal/web/dist
 BIN  := server/bin/kumokeep
@@ -20,9 +20,13 @@ server:
 generate:
 	cd server && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate
 
-test:
+test: i18n-check
 	cd server && go test -race ./...
 	cd web && npm run check
+
+## i18n-check: every catalog has the same keys and placeholders as English
+i18n-check:
+	node scripts/check-i18n.mjs
 
 vet:
 	cd server && go vet ./...
