@@ -169,7 +169,7 @@ $KUMOKEEP_DATA_DIR/
 | Web app | Session cookie `__Host-kk_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`). 30-day sliding expiry. |
 | Mobile app | Short-lived access token (15 min) + rotating refresh token (30 days), both opaque. Stored in Keychain / Android Keystore. Reuse of an old refresh token revokes the whole device session. |
 | Desktop client | Approved from the browser (see [Desktop login](#desktop-login)), then the same access + rotating refresh tokens as mobile, stored in the Secret Service keyring. |
-| WebDAV clients | Per-device **app passwords** (HTTP Basic over TLS). Cannot log into the web app. |
+| WebDAV clients | Per-app **app passwords** (`kkp_…`, HTTP Basic over TLS, with the username or email). Shown once, stored hashed, revocable, at most 50. Work only on `/dav`: not for the web app or the API. Failed attempts are rate-limited per IP. |
 | Bitwarden apps | The Bitwarden protocol's own login, against a **separate master password**. See below. |
 
 - Passwords are hashed with **Argon2id** (`golang.org/x/crypto/argon2`), parameters
@@ -180,8 +180,8 @@ $KUMOKEEP_DATA_DIR/
 - **Brute-force protection:** rate limits per IP and per account, with
   increasing delays, and audit-log entries for failures.
 - Every user has a **Devices** page (`/devices`) listing signed-in apps with
-  their permissions and last activity, each revocable. Browser sessions and
-  app passwords will be listed there too.
+  their permissions and last activity, and app passwords with their last
+  use, each revocable. Browser sessions will be listed there too.
 
 ## Web security
 
@@ -300,7 +300,18 @@ into translated messages:
   Replace/Skip on name conflicts), download, rename, move by dragging onto a
   folder or breadcrumb, trash with undo, restore. The page follows
   `/sync/events`, so changes from other devices appear without reloading.
-- WebDAV at `/dav` for desktop and mobile sync clients, authenticated with app passwords.
+- **WebDAV** at `/dav/` for file managers (Dolphin, GNOME Files), rclone and
+  phone apps, authenticated with app passwords. It is a thin adapter
+  (`internal/dav`) over the files service, so WebDAV changes get the same
+  name rules, quotas and atomic writes, and appear in the change journal:
+  - PUT streams to a temporary file and replaces the target only when the
+    body arrived complete (an interrupted upload never truncates a file).
+    WebDAV has no version check, so PUT is last-writer-wins; sync clients use
+    the API, which has one.
+  - DELETE moves to the trash; overwriting MOVE/COPY trash the destination.
+  - Size and quota are checked before a PUT starts (413 / 507).
+  - GET responses are attachments with a sandboxing CSP, like API downloads.
+  - Locks are kept in memory, per user.
 - Share links: random token, optional expiry and password, read-only by default.
 - Quotas checked on every write.
 
@@ -610,8 +621,9 @@ Environment variables (a config file may be added later):
      and the Devices page. Web Files and Trash pages: browse, folders,
      resumable uploads with conflict handling, rename, drag-to-move, trash
      with undo, live updates via the event stream.
-   - *Next:* app passwords and WebDAV, share links, rescans to pick up files
-     changed on disk outside KumoKeep, journal pruning.
+     App passwords and WebDAV (tested with KDE's KIO client).
+   - *Next:* share links, rescans to pick up files changed on disk outside
+     KumoKeep, journal pruning.
 3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
    folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
    AUR package. Notes and photos already sync as plain folders at this point.

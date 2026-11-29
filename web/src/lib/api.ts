@@ -53,6 +53,8 @@ export type ErrorCode =
 	| 'invalid_device_kind'
 	| 'invalid_grant'
 	| 'insufficient_scope'
+	| 'invalid_app_password_name'
+	| 'too_many_app_passwords'
 	| 'network' // client-side: the server couldn't be reached
 	| 'unknown'; // client-side: a code this client doesn't know yet
 
@@ -99,6 +101,22 @@ export type FileNode = {
 };
 
 export type TrashItem = FileNode & { original_path: string; trashed_at: string };
+
+export type AppPassword = {
+	id: string;
+	name: string;
+	created_at: string;
+	last_used_at: string | null;
+	last_ip?: string;
+};
+
+/** Returned once, on creation: the password itself is never shown again. */
+export type CreatedAppPassword = {
+	app_password: AppPassword;
+	password: string;
+	username: string;
+	webdav_url: string;
+};
 
 export type Usage = { used_bytes: number; quota_bytes: number | null };
 
@@ -158,6 +176,12 @@ export const api = {
 	revokeDevice: (id: string) => request<void>('DELETE', `/devices/${encodeURIComponent(id)}`),
 	register: (invite: string, username: string, email: string, password: string, locale: Locale) =>
 		request<User>('POST', '/auth/register', { invite, username, email, password, locale }),
+
+	appPasswords: {
+		list: () => request<{ app_passwords: AppPassword[] }>('GET', '/app-passwords'),
+		create: (name: string) => request<CreatedAppPassword>('POST', '/app-passwords', { name }),
+		revoke: (id: string) => request<void>('DELETE', `/app-passwords/${enc(id)}`)
+	},
 
 	files: {
 		resolve: (path: string) => request<FileNode>('GET', `/files?path=${enc(path)}`),

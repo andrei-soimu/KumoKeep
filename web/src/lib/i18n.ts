@@ -87,6 +87,8 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	invalid_device_kind: () => m.error_invalid_device_kind(),
 	invalid_grant: () => m.error_invalid_grant(),
 	insufficient_scope: () => m.error_insufficient_scope(),
+	invalid_app_password_name: (p) => m.error_invalid_app_password_name({ max: n(p.max, 64) }),
+	too_many_app_passwords: (p) => m.error_too_many_app_passwords({ max: n(p.max, 50) }),
 	network: () => m.error_network(),
 	unknown: () => m.error_unknown()
 };

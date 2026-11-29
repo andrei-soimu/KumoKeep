@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { api, DeviceIcon, errorMessage, formatDate, formatRelative, m, type Device } from '#lib';
+	import { api, AppPasswords, DeviceIcon, errorMessage, formatDate, formatRelative, m, type Device } from '#lib';
 
 	let devices = $state<Device[] | null>(null);
 	let error = $state('');
@@ -69,6 +69,8 @@
 			{/each}
 		</ul>
 	{/if}
+
+	<AppPasswords />
 </section>
 
 <style>

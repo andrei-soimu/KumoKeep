@@ -10,3 +10,4 @@ export { default as PasswordInput } from './PasswordInput.svelte';
 export { default as DeviceIcon } from './DeviceIcon.svelte';
 export { default as UploadPanel } from './UploadPanel.svelte';
 export { uploads, UploadTask } from './uploads.svelte';
+export { default as AppPasswords } from './AppPasswords.svelte';

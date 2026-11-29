@@ -8,6 +8,17 @@ import (
 	"database/sql"
 )
 
+type AppPassword struct {
+	ID         string
+	UserID     string
+	Name       string
+	TokenHash  []byte
+	CreatedAt  int64
+	LastUsedAt sql.NullInt64
+	LastIP     string
+	RevokedAt  sql.NullInt64
+}
+
 type AuditLog struct {
 	ID        int64
 	UserID    sql.NullString

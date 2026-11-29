@@ -45,7 +45,7 @@ func (s *Service) checkTarget(ctx context.Context, q *store.Queries, dbtx store.
 	c, err := q.GetLiveChild(ctx, store.GetLiveChildParams{UserID: userID, ParentID: nullStr(parent.ID), Name: name})
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
-		if baseVersion != 0 {
+		if baseVersion > 0 {
 			return nil, 0, conflict(0) // it was deleted or renamed since the client saw it
 		}
 		return &Node{Node: store.Node{ParentID: nullStr(parent.ID)}, Path: JoinPath(parent.Path, name)}, length, nil
@@ -53,7 +53,7 @@ func (s *Service) checkTarget(ctx context.Context, q *store.Queries, dbtx store.
 		return nil, 0, err
 	case c.Kind == KindDir:
 		return nil, 0, ErrNameTaken
-	case c.Version != baseVersion:
+	case baseVersion != AnyVersion && c.Version != baseVersion:
 		return nil, 0, conflict(c.Version)
 	}
 	return &Node{Node: c, Path: JoinPath(parent.Path, name)}, length - c.Size, nil
@@ -199,25 +199,62 @@ func (s *Service) finalize(ctx context.Context, root *os.Root, up store.Upload) 
 	if up.Sha256 != nil && !bytes.Equal(sum, up.Sha256) {
 		return nil, ErrChecksum
 	}
-	mimeType := mime.TypeByExtension(path.Ext(up.Name))
-	if mimeType == "" {
-		mimeType = http.DetectContentType(head)
+	n, err := s.commit(ctx, root, pendingFile{
+		tmp: uploadPath(up.ID), uploadID: up.ID, userID: up.UserID, parentID: up.ParentID, name: up.Name,
+		baseVersion: up.BaseVersion, length: up.Length, sum: sum, head: head, mtimeMs: up.MtimeMs,
+	})
+	if err != nil {
+		return nil, err
 	}
-	mtime := time.UnixMilli(up.MtimeMs)
-	if err := root.Chtimes(uploadPath(up.ID), mtime, mtime); err != nil {
+	s.uploadLocks.Delete(up.ID)
+	return n, nil
+}
+
+// AnyVersion as a base version replaces whatever file is at the name
+// (WebDAV PUT semantics) instead of requiring the version the client saw.
+const AnyVersion = -1
+
+// pendingFile is complete, verified content in the user's .uploads folder,
+// waiting to be published at parentID/name.
+type pendingFile struct {
+	tmp         string // path inside the user root
+	uploadID    string // tus upload to delete on success, if any
+	userID      string
+	parentID    string
+	name        string
+	baseVersion int64 // version being replaced, 0 = must not exist, AnyVersion = replace any
+	length      int64
+	sum, head   []byte
+	mtimeMs     int64
+}
+
+func detectMime(name string, head []byte) string {
+	if t := mime.TypeByExtension(path.Ext(name)); t != "" {
+		return t
+	}
+	return http.DetectContentType(head)
+}
+
+// commit publishes a pending file: re-checks the target version and quota
+// under the user lock, records the change and atomically renames the content
+// into place.
+func (s *Service) commit(ctx context.Context, root *os.Root, p pendingFile) (*Node, error) {
+	mimeType := detectMime(p.name, p.head)
+	mtime := time.UnixMilli(p.mtimeMs)
+	if err := root.Chtimes(p.tmp, mtime, mtime); err != nil {
 		return nil, err
 	}
 
-	unlock := s.lockUser(up.UserID)
+	unlock := s.lockUser(p.userID)
 	defer unlock()
 	var out Node
 	var seq int64
-	err = s.tx(ctx, func(q *store.Queries, dbtx store.DBTX) error {
-		target, delta, err := s.checkTarget(ctx, q, dbtx, up.UserID, up.ParentID, up.Name, up.BaseVersion, up.Length)
+	err := s.tx(ctx, func(q *store.Queries, dbtx store.DBTX) error {
+		target, delta, err := s.checkTarget(ctx, q, dbtx, p.userID, p.parentID, p.name, p.baseVersion, p.length)
 		if err != nil {
 			return err
 		}
-		if err := s.checkQuota(ctx, q, up.UserID, delta); err != nil {
+		if err := s.checkQuota(ctx, q, p.userID, delta); err != nil {
 			return err
 		}
 		if target.ID == "" { // a new name: don't clobber a file placed there outside KumoKeep
@@ -231,26 +268,28 @@ func (s *Service) finalize(ctx context.Context, root *os.Root, up store.Upload) 
 		if target.ID == "" {
 			op = "create"
 			n, err = q.InsertNode(ctx, store.InsertNodeParams{
-				ID: uuid.NewString(), UserID: up.UserID, ParentID: target.ParentID, Name: up.Name, Kind: KindFile,
-				Size: up.Length, Sha256: sum, Mime: mimeType, MtimeMs: up.MtimeMs, Version: 1, CreatedAt: now, UpdatedAt: now,
+				ID: uuid.NewString(), UserID: p.userID, ParentID: target.ParentID, Name: p.name, Kind: KindFile,
+				Size: p.length, Sha256: p.sum, Mime: mimeType, MtimeMs: p.mtimeMs, Version: 1, CreatedAt: now, UpdatedAt: now,
 			})
 		} else {
 			n, err = q.UpdateNodeContent(ctx, store.UpdateNodeContentParams{
-				Size: up.Length, Sha256: sum, Mime: mimeType, MtimeMs: up.MtimeMs, UpdatedAt: now, ID: target.ID, UserID: up.UserID,
+				Size: p.length, Sha256: p.sum, Mime: mimeType, MtimeMs: p.mtimeMs, UpdatedAt: now, ID: target.ID, UserID: p.userID,
 			})
 		}
 		if err != nil {
 			return err
 		}
-		if seq, err = s.record(ctx, q, up.UserID, n.ID, op); err != nil {
+		if seq, err = s.record(ctx, q, p.userID, n.ID, op); err != nil {
 			return err
 		}
-		if err := q.DeleteUpload(ctx, store.DeleteUploadParams{ID: up.ID, UserID: up.UserID}); err != nil {
-			return err
+		if p.uploadID != "" {
+			if err := q.DeleteUpload(ctx, store.DeleteUploadParams{ID: p.uploadID, UserID: p.userID}); err != nil {
+				return err
+			}
 		}
 		// Atomic replace. Last step before commit: if the commit then fails,
 		// the content is newer than the index, which a rescan reconciles.
-		if err := root.Rename(uploadPath(up.ID), diskPath(target.Path)); err != nil {
+		if err := root.Rename(p.tmp, diskPath(target.Path)); err != nil {
 			return err
 		}
 		out = Node{Node: n, Path: target.Path}
@@ -259,8 +298,7 @@ func (s *Service) finalize(ctx context.Context, root *os.Root, up store.Upload) 
 	if err != nil {
 		return nil, err
 	}
-	s.uploadLocks.Delete(up.ID)
-	s.Events.Publish(up.UserID, seq)
+	s.Events.Publish(p.userID, seq)
 	return &out, nil
 }
 

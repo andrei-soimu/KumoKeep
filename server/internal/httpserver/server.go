@@ -24,6 +24,8 @@ type Server struct {
 	loginByIP      *rateLimiter
 	loginByAccount *rateLimiter
 	tokenByIP      *rateLimiter
+	davFailByIP    *rateLimiter
+	davLocks       davLocks
 }
 
 func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, log *slog.Logger) *Server {
@@ -35,6 +37,7 @@ func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, log
 		loginByIP:      newRateLimiter(20, loginWindow),
 		loginByAccount: newRateLimiter(5, loginWindow),
 		tokenByIP:      newRateLimiter(60, loginWindow),
+		davFailByIP:    newRateLimiter(30, loginWindow),
 	}
 }
 
@@ -55,6 +58,9 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/devices", s.requireSession(s.handleListDevices))
 	api.Handle("DELETE /api/v1/devices/current", s.requireUser(s.handleRevokeCurrentDevice))
 	api.Handle("DELETE /api/v1/devices/{id}", s.requireSession(s.handleRevokeDevice))
+	api.Handle("GET /api/v1/app-passwords", s.requireSession(s.handleListAppPasswords))
+	api.Handle("POST /api/v1/app-passwords", s.requireSession(s.handleCreateAppPassword))
+	api.Handle("DELETE /api/v1/app-passwords/{id}", s.requireSession(s.handleRevokeAppPassword))
 
 	// Files (docs/ARCHITECTURE.md#sync-api)
 	api.Handle("GET /api/v1/files", s.requireScope(auth.ScopeFiles, s.handleResolve))
@@ -86,6 +92,8 @@ func (s *Server) Handler() http.Handler {
 
 	root := http.NewServeMux()
 	root.Handle("/api/", apiHeaders(api))
+	root.HandleFunc(davPrefix+"/", s.handleDAV)
+	root.HandleFunc(davPrefix, s.handleDAV)
 	root.Handle("/", web.Handler())
 
 	// Rejects cross-origin state-changing browser requests (CSRF) using

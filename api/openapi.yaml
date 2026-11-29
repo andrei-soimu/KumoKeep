@@ -13,6 +13,10 @@ info:
     `/devices/authorize`, OAuth for native apps per RFC 8252 with PKCE) and
     send `Authorization: Bearer <access token>`. Device tokens are limited to
     their granted scopes and can't manage the account or other devices.
+
+    WebDAV is served at `/dav/` (not part of this API): HTTP Basic with the
+    username or email and an app password from `/app-passwords`. PUT replaces
+    existing files; DELETE moves to the trash. App passwords work only there.
     Request bodies must be `application/json`.
 
     Errors never contain text meant for users. Clients translate the `error`
@@ -321,6 +325,66 @@ paths:
         "204": { description: Signed out. }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+
+  /app-passwords:
+    get:
+      operationId: listAppPasswords
+      summary: App passwords for WebDAV clients
+      tags: [devices]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: App passwords (never the passwords themselves)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app_passwords]
+                properties:
+                  app_passwords: { type: array, items: { $ref: "#/components/schemas/AppPassword" } }
+        "403": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAppPassword
+      summary: Create an app password for a WebDAV client
+      description: The password is in this response only; the server stores its hash. At most 50 per user.
+      tags: [devices]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              additionalProperties: false
+              properties:
+                name: { type: string, minLength: 1, maxLength: 64, example: Dolphin on my laptop }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [app_password, password, username, webdav_url]
+                properties:
+                  app_password: { $ref: "#/components/schemas/AppPassword" }
+                  password: { type: string, example: kkp_7vbywyos32ge7pvd7qp5sxoddlo3mbdm }
+                  username: { type: string }
+                  webdav_url: { type: string, format: uri }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
+  /app-passwords/{id}:
+    delete:
+      operationId: revokeAppPassword
+      summary: Revoke an app password; that client is signed out at once
+      tags: [devices]
+      security: [{ session: [] }]
+      parameters: [{ $ref: "#/components/parameters/NodeId" }]
+      responses:
+        "204": { description: Revoked. }
+        "404": { $ref: "#/components/responses/Error" }
 
   /files:
     get:
@@ -712,6 +776,16 @@ components:
         locale: { $ref: "#/components/schemas/Locale" }
         created_at: { type: string, format: date-time }
 
+    AppPassword:
+      type: object
+      required: [id, name, created_at, last_used_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        created_at: { type: string, format: date-time }
+        last_used_at: { type: [string, "null"], format: date-time }
+        last_ip: { type: string }
+
     Scope:
       type: string
       enum: [files, vault.backup]
@@ -812,6 +886,8 @@ components:
         | `invalid_device_kind` | 400 | `device_kind` | |
         | `invalid_grant` | 400 | | |
         | `insufficient_scope` | 403 | | `scope` (when a scope is missing) |
+        | `invalid_app_password_name` | 400 | `name` | `max` |
+        | `too_many_app_passwords` | 400 | | `max` |
       enum:
         - bad_request
         - password_too_short
@@ -853,6 +929,8 @@ components:
         - invalid_device_kind
         - invalid_grant
         - insufficient_scope
+        - invalid_app_password_name
+        - too_many_app_passwords
 
     Error:
       type: object
