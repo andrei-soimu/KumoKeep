@@ -82,6 +82,26 @@ export type DeviceAuthorization = {
 	approve: boolean;
 };
 
+export type FileNode = {
+	id: string;
+	parent_id: string | null;
+	name: string;
+	kind: 'file' | 'dir';
+	path: string;
+	size: number;
+	sha256?: string;
+	mime?: string;
+	mtime_ms: number;
+	version: number;
+	created_at: string;
+	updated_at: string;
+	trashed_at?: string;
+};
+
+export type TrashItem = FileNode & { original_path: string; trashed_at: string };
+
+export type Usage = { used_bytes: number; quota_bytes: number | null };
+
 export class ApiError extends Error {
 	constructor(
 		public status: number,
@@ -93,25 +113,38 @@ export class ApiError extends Error {
 	}
 }
 
-async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+/** Turns a non-2xx API response into an ApiError. */
+export async function errorFromResponse(res: { status: number; json(): Promise<any> }): Promise<ApiError> {
+	const data = await res.json().catch(() => ({}));
+	return new ApiError(res.status, data.error ?? 'unknown', data.field, data.params ?? {});
+}
+
+async function request<T>(
+	method: string,
+	path: string,
+	body?: unknown,
+	headers: Record<string, string> = {}
+): Promise<T> {
 	let res: Response;
 	try {
 		res = await fetch(`/api/v1${path}`, {
 			method,
 			credentials: 'same-origin',
-			headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
+			headers: body === undefined ? headers : { 'Content-Type': 'application/json', ...headers },
 			body: body === undefined ? undefined : JSON.stringify(body)
 		});
 	} catch {
 		throw new ApiError(0, 'network');
 	}
 	if (res.status === 204) return undefined as T;
-	const data = await res.json().catch(() => ({}));
-	if (!res.ok) {
-		throw new ApiError(res.status, data.error ?? 'unknown', data.field, data.params ?? {});
-	}
-	return data as T;
+	if (!res.ok) throw await errorFromResponse(res);
+	return (await res.json().catch(() => ({}))) as T;
 }
+
+const enc = encodeURIComponent;
+// Conditional writes: fail with version_conflict if the item changed meanwhile.
+const ifMatch = (version?: number): Record<string, string> =>
+	version ? { 'If-Match': `"${version}"` } : {};
 
 export const api = {
 	me: () => request<User>('GET', '/me'),
@@ -124,5 +157,25 @@ export const api = {
 	devices: () => request<{ devices: Device[] }>('GET', '/devices'),
 	revokeDevice: (id: string) => request<void>('DELETE', `/devices/${encodeURIComponent(id)}`),
 	register: (invite: string, username: string, email: string, password: string, locale: Locale) =>
-		request<User>('POST', '/auth/register', { invite, username, email, password, locale })
+		request<User>('POST', '/auth/register', { invite, username, email, password, locale }),
+
+	files: {
+		resolve: (path: string) => request<FileNode>('GET', `/files?path=${enc(path)}`),
+		children: (id: string) => request<{ children: FileNode[] }>('GET', `/files/${enc(id)}/children`),
+		mkdir: (parentId: string, name: string) =>
+			request<FileNode>('POST', `/files/${enc(parentId)}/children`, { name, kind: 'dir' }),
+		move: (id: string, to: { name?: string; parent_id?: string }, version?: number) =>
+			request<FileNode>('PATCH', `/files/${enc(id)}`, to, ifMatch(version)),
+		trash: (id: string, version?: number) =>
+			request<void>('DELETE', `/files/${enc(id)}`, undefined, ifMatch(version)),
+		/** Download URL. The server always sends files as attachments. */
+		contentUrl: (id: string) => `/api/v1/files/${enc(id)}/content`,
+		usage: () => request<Usage>('GET', '/usage')
+	},
+
+	trash: {
+		list: () => request<{ items: TrashItem[] }>('GET', '/trash'),
+		restore: (id: string) => request<FileNode>('POST', `/trash/${enc(id)}/restore`),
+		purge: (id: string) => request<void>('DELETE', `/trash/${enc(id)}`)
+	}
 };

@@ -295,7 +295,11 @@ into translated messages:
 
 ### Files
 
-- Web UI: browse, upload, download, move, rename, trash, restore.
+- Web UI (`/files/<path>`, `/trash`): browse, upload (button or drag and
+  drop; resumable tus uploads in 8 MiB chunks, two at a time, with
+  Replace/Skip on name conflicts), download, rename, move by dragging onto a
+  folder or breadcrumb, trash with undo, restore. The page follows
+  `/sync/events`, so changes from other devices appear without reloading.
 - WebDAV at `/dav` for desktop and mobile sync clients, authenticated with app passwords.
 - Share links: random token, optional expiry and password, read-only by default.
 - Quotas checked on every write.
@@ -603,9 +607,11 @@ Environment variables (a config file may be added later):
    - *Done:* node index, change journal, files/trash/usage API, sync snapshot,
      changes and events, tus uploads, quotas, trash expiry.
    - *Done:* device login (browser approval, PKCE, rotating tokens, scopes)
-     and the Devices page.
-   - *Next:* app passwords and WebDAV, share links, the web Files UI, rescans
-     to pick up files changed on disk outside KumoKeep, journal pruning.
+     and the Devices page. Web Files and Trash pages: browse, folders,
+     resumable uploads with conflict handling, rename, drag-to-move, trash
+     with undo, live updates via the event stream.
+   - *Next:* app passwords and WebDAV, share links, rescans to pick up files
+     changed on disk outside KumoKeep, journal pruning.
 3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
    folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
    AUR package. Notes and photos already sync as plain folders at this point.

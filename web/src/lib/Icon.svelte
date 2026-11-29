@@ -13,7 +13,16 @@
 		laptop: ['M5 5h14a1 1 0 0 1 1 1v9H4V6a1 1 0 0 1 1-1z', 'M2 19h20'],
 		phone: ['M8 3h8a1 1 0 0 1 1 1v16a1 1 0 0 1-1 1H8a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1z', 'M11 18h2'],
 		terminal: ['M4 5h16a1 1 0 0 1 1 1v12a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z', 'm7 10 3 2-3 2', 'M12 15h5'],
-		shield: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'm9 12 2 2 4-4']
+		shield: ['M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', 'm9 12 2 2 4-4'],
+		file: ['M6 3h8l4 4v14H6z', 'M14 3v4h4'],
+		folderPlus: ['M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z', 'M12 10.5v5M9.5 13h5'],
+		upload: ['M12 15V4', 'm7 9 5-5 5 5', 'M4 20h16'],
+		download: ['M12 4v11', 'm7 10 5 5 5-5', 'M4 20h16'],
+		trash: ['M4 7h16', 'M10 11v6M14 11v6', 'M6 7l1 13h10l1-13', 'M9 7V4h6v3'],
+		edit: ['M4 20h4L19 9l-4-4L4 16z', 'm13.5 6.5 4 4'],
+		chevronRight: ['m9 6 6 6-6 6'],
+		restore: ['M4 12a8 8 0 1 0 2.3-5.6', 'M4 4v4h4'],
+		close: ['M6 6l12 12M18 6 6 18']
 	} as const;
 
 	export type IconName = keyof typeof paths;

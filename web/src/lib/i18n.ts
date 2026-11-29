@@ -27,6 +27,8 @@ const units = ['byte', 'kilobyte', 'megabyte', 'gigabyte', 'terabyte'] as const;
 
 /** A byte count in the current language, e.g. "1.5 GB" / "1,5 GB". */
 export function formatBytes(bytes: number, locale: Locale = getLocale()): string {
+	// Intl's short form for plain bytes is the word ("12 byte"); "B" reads better.
+	if (bytes < 1000) return `${new Intl.NumberFormat(locale).format(bytes)} B`;
 	let i = 0;
 	while (bytes >= 1000 && i < units.length - 1) {
 		bytes /= 1000;

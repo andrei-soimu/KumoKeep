@@ -1,34 +1,13 @@
 <script lang="ts">
-	import { goto } from '$app/navigation';
-	import {
-		api,
-		ApiError,
-		AppShell,
-		DeviceIcon,
-		errorMessage,
-		followUserLocale,
-		formatDate,
-		formatRelative,
-		m,
-		type Device,
-		type User
-	} from '#lib';
+	import { api, DeviceIcon, errorMessage, formatDate, formatRelative, m, type Device } from '#lib';
 
-	let user = $state<User | null>(null);
 	let devices = $state<Device[] | null>(null);
 	let error = $state('');
 
 	async function load() {
 		try {
-			const u = await api.me();
-			user = u;
-			followUserLocale(u);
 			devices = (await api.devices()).devices;
 		} catch (err) {
-			if (err instanceof ApiError && err.status === 401) {
-				goto('/?next=/devices');
-				return;
-			}
 			error = errorMessage(err);
 		}
 	}
@@ -48,11 +27,6 @@
 		}
 	}
 
-	async function logout() {
-		await api.logout();
-		goto('/');
-	}
-
 	const scopeLabel = (s: string) =>
 		s === 'vault.backup' ? m.device_scope_vault_backup() : m.device_scope_files();
 </script>
@@ -61,47 +35,41 @@
 	<title>{m.devices_title()} · KumoKeep</title>
 </svelte:head>
 
-{#if user}
-	<AppShell {user} onlogout={logout}>
-		<section class="page">
-			<header>
-				<h1>{m.devices_title()}</h1>
-				<p>{m.devices_intro()}</p>
-			</header>
+<section class="page">
+	<header>
+		<h1>{m.devices_title()}</h1>
+		<p>{m.devices_intro()}</p>
+	</header>
 
-			{#if error}<p class="error" role="alert">{error}</p>{/if}
+	{#if error}<p class="error" role="alert">{error}</p>{/if}
 
-			{#if devices === null}
-				<p class="muted">{m.common_loading()}</p>
-			{:else if devices.length === 0}
-				<p class="empty">{m.devices_empty()}</p>
-			{:else}
-				<ul class="list">
-					{#each devices as d (d.id)}
-						<li class="row">
-							<span class="icon"><DeviceIcon kind={d.kind} /></span>
-							<div class="info">
-								<span class="name">{d.name}</span>
-								<span class="meta">
-									{m.devices_last_active({ when: formatRelative(d.last_seen_at) })} ·
-									{m.devices_added({ date: formatDate(d.created_at) })}
-								</span>
-								<span class="scopes">
-									{#each d.scopes as s (s)}<span class="tag">{scopeLabel(s)}</span>{/each}
-								</span>
-							</div>
-							<button type="button" class="btn btn-ghost" onclick={() => revoke(d)}>
-								{m.devices_revoke()}
-							</button>
-						</li>
-					{/each}
-				</ul>
-			{/if}
-		</section>
-	</AppShell>
-{:else if error}
-	<p class="error" role="alert">{error}</p>
-{/if}
+	{#if devices === null}
+		<p class="muted">{m.common_loading()}</p>
+	{:else if devices.length === 0}
+		<p class="empty">{m.devices_empty()}</p>
+	{:else}
+		<ul class="list">
+			{#each devices as d (d.id)}
+				<li class="row">
+					<span class="icon"><DeviceIcon kind={d.kind} /></span>
+					<div class="info">
+						<span class="name">{d.name}</span>
+						<span class="meta">
+							{m.devices_last_active({ when: formatRelative(d.last_seen_at) })} ·
+							{m.devices_added({ date: formatDate(d.created_at) })}
+						</span>
+						<span class="scopes">
+							{#each d.scopes as s (s)}<span class="tag">{scopeLabel(s)}</span>{/each}
+						</span>
+					</div>
+					<button type="button" class="btn btn-ghost" onclick={() => revoke(d)}>
+						{m.devices_revoke()}
+					</button>
+				</li>
+			{/each}
+		</ul>
+	{/if}
+</section>
 
 <style>
 	.page {

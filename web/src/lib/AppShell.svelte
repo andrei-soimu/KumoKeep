@@ -11,13 +11,15 @@
 	let { user, onlogout, children }: { user: User; onlogout: () => void; children: Snippet } =
 		$props();
 
-	// The apps aren't built yet; they show as "soon" until their routes exist.
-	const apps: { icon: IconName; label: () => string }[] = [
-		{ icon: 'folder', label: m.nav_files },
+	// Apps without an href aren't built yet and show as "soon".
+	const apps: { icon: IconName; label: () => string; href?: string }[] = [
+		{ icon: 'folder', label: m.nav_files, href: '/files' },
+		{ icon: 'trash', label: m.nav_trash, href: '/trash' },
 		{ icon: 'note', label: m.nav_notes },
 		{ icon: 'photo', label: m.nav_photos },
 		{ icon: 'lock', label: m.nav_vault }
 	];
+	const current = (href: string) => (page.url.pathname.startsWith(href) ? 'page' : undefined);
 </script>
 
 <div class="shell">
@@ -26,16 +28,23 @@
 
 		<nav aria-label={m.nav_apps_label()}>
 			{#each apps as app (app.icon)}
-				<span class="nav-item" aria-disabled="true">
-					<Icon name={app.icon} />
-					{app.label()}
-					<span class="soon">{m.nav_coming_soon()}</span>
-				</span>
+				{#if app.href}
+					<a class="nav-item link" href={app.href} aria-current={current(app.href)}>
+						<Icon name={app.icon} />
+						{app.label()}
+					</a>
+				{:else}
+					<span class="nav-item" aria-disabled="true">
+						<Icon name={app.icon} />
+						{app.label()}
+						<span class="soon">{m.nav_coming_soon()}</span>
+					</span>
+				{/if}
 			{/each}
 		</nav>
 
 		<nav aria-label={m.nav_settings_label()}>
-			<a class="nav-item link" href="/devices" aria-current={page.url.pathname.startsWith('/devices') ? 'page' : undefined}>
+			<a class="nav-item link" href="/devices" aria-current={current('/devices')}>
 				<Icon name="laptop" />
 				{m.nav_devices()}
 			</a>

@@ -8,3 +8,5 @@ export { default as Icon } from './Icon.svelte';
 export { default as Logo } from './Logo.svelte';
 export { default as PasswordInput } from './PasswordInput.svelte';
 export { default as DeviceIcon } from './DeviceIcon.svelte';
+export { default as UploadPanel } from './UploadPanel.svelte';
+export { uploads, UploadTask } from './uploads.svelte';
