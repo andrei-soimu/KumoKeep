@@ -312,7 +312,22 @@ into translated messages:
   - Size and quota are checked before a PUT starts (413 / 507).
   - GET responses are attachments with a sandboxing CSP, like API downloads.
   - Locks are kept in memory, per user.
-- Share links: random token, optional expiry and password, read-only by default.
+- **Share links** (`/s/<token>`): read-only public links to a file or
+  folder, created from the Files page and listed under Shared links.
+  - 144-bit random token. It is stored (not only hashed) so the owner can
+    copy the link again; it grants read access to content the database
+    already holds, and can be revoked at any time.
+  - Optional password (Argon2id, at least 6 characters) and expiry date.
+    Unlocking returns a one-hour access token kept in memory as a hash;
+    10 wrong passwords per IP and link are rate-limited. Until unlocked, a
+    protected link reveals nothing, not even the name.
+  - Visitors' paths are resolved from the shared item downwards, one
+    validated name at a time, so nothing outside it is reachable.
+  - A link follows its item through renames and moves, pauses while it is in
+    the trash, and is deleted with it.
+  - Downloads are sandboxed attachments, counted for the owner. Public
+    responses carry `X-Robots-Tag: noindex`, tokens are masked in logs, and
+    repeated misses from one IP are throttled.
 - Quotas checked on every write.
 
 ### Notes
@@ -622,8 +637,10 @@ Environment variables (a config file may be added later):
      resumable uploads with conflict handling, rename, drag-to-move, trash
      with undo, live updates via the event stream.
      App passwords and WebDAV (tested with KDE's KIO client).
-   - *Next:* share links, rescans to pick up files changed on disk outside
-     KumoKeep, journal pruning.
+     Share links with optional password and expiry, a Shared links page and
+     a public share page.
+   - *Next:* rescans to pick up files changed on disk outside KumoKeep,
+     journal pruning.
 3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
    folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
    AUR package. Notes and photos already sync as plain folders at this point.

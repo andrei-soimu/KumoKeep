@@ -61,6 +61,7 @@ type Service struct {
 
 	userLocks   sync.Map // user id → *sync.Mutex: serialises changes per user
 	uploadLocks sync.Map // upload id → *sync.Mutex
+	shareAccess shareAccessTokens
 }
 
 func NewService(database *sql.DB, dataDir string, log *slog.Logger) *Service {

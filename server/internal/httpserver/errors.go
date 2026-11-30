@@ -10,18 +10,21 @@ import (
 // statusByCode maps error codes to HTTP statuses. Codes not listed are 400.
 // Every code is documented in ErrorCode in api/openapi.yaml.
 var statusByCode = map[string]int{
-	"invalid_invite":         http.StatusForbidden,
-	"root_readonly":          http.StatusForbidden,
-	"not_found":              http.StatusNotFound,
-	"username_taken":         http.StatusConflict,
-	"email_taken":            http.StatusConflict,
-	"name_taken":             http.StatusConflict,
-	"version_conflict":       http.StatusConflict,
-	"upload_offset_mismatch": http.StatusConflict,
-	"upload_too_large":       http.StatusRequestEntityTooLarge,
-	"upload_busy":            http.StatusLocked,
-	"quota_exceeded":         http.StatusInsufficientStorage,
-	"insufficient_scope":     http.StatusForbidden,
+	"invalid_invite":          http.StatusForbidden,
+	"root_readonly":           http.StatusForbidden,
+	"not_found":               http.StatusNotFound,
+	"username_taken":          http.StatusConflict,
+	"email_taken":             http.StatusConflict,
+	"name_taken":              http.StatusConflict,
+	"version_conflict":        http.StatusConflict,
+	"upload_offset_mismatch":  http.StatusConflict,
+	"upload_too_large":        http.StatusRequestEntityTooLarge,
+	"upload_busy":             http.StatusLocked,
+	"quota_exceeded":          http.StatusInsufficientStorage,
+	"insufficient_scope":      http.StatusForbidden,
+	"share_expired":           http.StatusGone,
+	"share_password_required": http.StatusUnauthorized,
+	"wrong_share_password":    http.StatusForbidden,
 }
 
 // fail writes the response for err: a translatable error with its status, or

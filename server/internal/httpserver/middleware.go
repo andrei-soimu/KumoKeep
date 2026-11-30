@@ -168,8 +168,8 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
-		// Never log query strings: they can carry tokens (invite links, shares).
-		s.log.Info("request", "method", r.Method, "path", r.URL.Path, "status", rec.status,
+		// Never log query strings or share tokens: both can grant access.
+		s.log.Info("request", "method", r.Method, "path", redactPath(r.URL.Path), "status", rec.status,
 			"dur_ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))
 	})
 }
@@ -185,6 +185,29 @@ func (s *Server) recoverPanics(next http.Handler) http.Handler {
 				writeError(w, http.StatusInternalServerError, "internal", "internal server error")
 			}
 		}()
+		next.ServeHTTP(w, r)
+	})
+}
+
+// redactPath hides share link tokens in logs: /s/<token> and
+// /api/v1/public/shares/<token>/... are logged with the token masked.
+func redactPath(p string) string {
+	for _, prefix := range []string{"/s/", "/api/v1/public/shares/"} {
+		if rest, ok := strings.CutPrefix(p, prefix); ok {
+			_, tail, _ := strings.Cut(rest, "/")
+			if tail != "" {
+				tail = "/" + tail
+			}
+			return prefix + "…" + tail
+		}
+	}
+	return p
+}
+
+// noIndex keeps search engines away from public share pages.
+func noIndex(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Robots-Tag", "noindex, nofollow")
 		next.ServeHTTP(w, r)
 	})
 }

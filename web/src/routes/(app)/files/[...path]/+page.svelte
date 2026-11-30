@@ -10,6 +10,7 @@
 		getLocale,
 		Icon,
 		m,
+		ShareDialog,
 		uploads,
 		type FileNode,
 		type Usage
@@ -34,6 +35,7 @@
 	let dropActive = $state(false);
 	let dropTargetId = $state<string | null>(null);
 	let fileInput: HTMLInputElement | undefined = $state();
+	let sharing = $state<FileNode | null>(null);
 
 	function hrefFor(path: string): string {
 		return '/files' + path.split('/').map(encodeURIComponent).join('/').replace(/\/$/, '');
@@ -379,6 +381,9 @@
 										<Icon name="download" />
 									</a>
 								{/if}
+								<button type="button" class="icon-btn" title={m.share_action()} aria-label="{m.share_action()}: {n.name}" onclick={() => (sharing = n)}>
+									<Icon name="link" />
+								</button>
 								<button type="button" class="icon-btn" title={m.files_rename()} aria-label="{m.files_rename()}: {n.name}" onclick={() => startRename(n)}>
 									<Icon name="edit" />
 								</button>
@@ -406,6 +411,8 @@
 		</div>
 	{/if}
 </section>
+
+<ShareDialog node={sharing} onclose={() => (sharing = null)} />
 
 {#if toast}
 	<div class="toast" role="status">
@@ -498,7 +505,7 @@
 		width: 140px;
 	}
 	.act-col {
-		width: 124px;
+		width: 164px;
 	}
 	.row:hover td,
 	.row:focus-within td {

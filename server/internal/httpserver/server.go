@@ -26,6 +26,9 @@ type Server struct {
 	tokenByIP      *rateLimiter
 	davFailByIP    *rateLimiter
 	davLocks       davLocks
+
+	shareMissByIP    *rateLimiter
+	shareUnlockFails *rateLimiter
 }
 
 func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, log *slog.Logger) *Server {
@@ -38,6 +41,9 @@ func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, log
 		loginByAccount: newRateLimiter(5, loginWindow),
 		tokenByIP:      newRateLimiter(60, loginWindow),
 		davFailByIP:    newRateLimiter(30, loginWindow),
+
+		shareMissByIP:    newRateLimiter(50, loginWindow),
+		shareUnlockFails: newRateLimiter(10, loginWindow),
 	}
 }
 
@@ -75,6 +81,17 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/trash/{id}", s.requireScope(auth.ScopeFiles, s.handlePurge))
 	api.Handle("GET /api/v1/usage", s.requireScope(auth.ScopeFiles, s.handleUsage))
 
+	// Share links: owners
+	api.Handle("POST /api/v1/files/{id}/shares", s.requireScope(auth.ScopeFiles, s.handleCreateShare))
+	api.Handle("GET /api/v1/files/{id}/shares", s.requireScope(auth.ScopeFiles, s.handleListNodeShares))
+	api.Handle("GET /api/v1/shares", s.requireScope(auth.ScopeFiles, s.handleListShares))
+	api.Handle("DELETE /api/v1/shares/{id}", s.requireScope(auth.ScopeFiles, s.handleRevokeShare))
+	// Share links: visitors (no login)
+	api.HandleFunc("GET /api/v1/public/shares/{token}", s.handlePublicShare)
+	api.HandleFunc("POST /api/v1/public/shares/{token}/unlock", s.handleUnlockShare)
+	api.HandleFunc("GET /api/v1/public/shares/{token}/children", s.handlePublicShareChildren)
+	api.HandleFunc("GET /api/v1/public/shares/{token}/content", s.handlePublicShareContent)
+
 	// Sync
 	api.Handle("GET /api/v1/sync/snapshot", s.requireScope(auth.ScopeFiles, s.handleSnapshot))
 	api.Handle("GET /api/v1/sync/changes", s.requireScope(auth.ScopeFiles, s.handleChanges))
@@ -94,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 	root.Handle("/api/", apiHeaders(api))
 	root.HandleFunc(davPrefix+"/", s.handleDAV)
 	root.HandleFunc(davPrefix, s.handleDAV)
+	root.Handle("/s/", noIndex(web.Handler())) // public share pages
 	root.Handle("/", web.Handler())
 
 	// Rejects cross-origin state-changing browser requests (CSRF) using

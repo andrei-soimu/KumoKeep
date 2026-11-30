@@ -89,6 +89,12 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	insufficient_scope: () => m.error_insufficient_scope(),
 	invalid_app_password_name: (p) => m.error_invalid_app_password_name({ max: n(p.max, 64) }),
 	too_many_app_passwords: (p) => m.error_too_many_app_passwords({ max: n(p.max, 50) }),
+	share_expired: () => m.error_share_expired(),
+	share_password_required: () => m.error_share_password_required(),
+	wrong_share_password: () => m.error_wrong_share_password(),
+	invalid_share_password: (p) => m.error_invalid_share_password({ min: n(p.min, 6) }),
+	invalid_expiry: () => m.error_invalid_expiry(),
+	too_many_shares: (p) => m.error_too_many_shares({ max: n(p.max, 1000) }),
 	network: () => m.error_network(),
 	unknown: () => m.error_unknown()
 };

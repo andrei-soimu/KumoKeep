@@ -107,6 +107,19 @@ type Session struct {
 	IP         string
 }
 
+type Share struct {
+	ID             string
+	UserID         string
+	NodeID         string
+	Token          string
+	PasswordHash   sql.NullString
+	ExpiresAt      sql.NullInt64
+	CreatedAt      int64
+	RevokedAt      sql.NullInt64
+	Downloads      int64
+	LastAccessedAt sql.NullInt64
+}
+
 type Upload struct {
 	ID          string
 	UserID      string

@@ -55,6 +55,12 @@ export type ErrorCode =
 	| 'insufficient_scope'
 	| 'invalid_app_password_name'
 	| 'too_many_app_passwords'
+	| 'share_expired'
+	| 'share_password_required'
+	| 'wrong_share_password'
+	| 'invalid_share_password'
+	| 'invalid_expiry'
+	| 'too_many_shares'
 	| 'network' // client-side: the server couldn't be reached
 	| 'unknown'; // client-side: a code this client doesn't know yet
 
@@ -118,6 +124,39 @@ export type CreatedAppPassword = {
 	webdav_url: string;
 };
 
+export type Share = {
+	id: string;
+	node_id: string;
+	url: string;
+	name: string;
+	kind: 'file' | 'dir';
+	path: string;
+	has_password: boolean;
+	expires_at: string | null;
+	created_at: string;
+	downloads: number;
+	last_accessed_at: string | null;
+	/** False while the item is in the trash or after the link expired. */
+	available: boolean;
+};
+
+/** A file or folder as a share visitor sees it; path is relative to the share. */
+export type PublicNode = {
+	name: string;
+	kind: 'file' | 'dir';
+	path: string;
+	size: number;
+	mime?: string;
+	mtime_ms: number;
+};
+
+export type PublicShareInfo = {
+	password_required: boolean;
+	expires_at: string | null;
+	/** Absent until a password-protected link is unlocked. */
+	item?: PublicNode;
+};
+
 export type Usage = { used_bytes: number; quota_bytes: number | null };
 
 export class ApiError extends Error {
@@ -160,6 +199,8 @@ async function request<T>(
 }
 
 const enc = encodeURIComponent;
+const accessHeader = (access: string): Record<string, string> =>
+	access ? { 'Kumokeep-Share-Access': access } : {};
 // Conditional writes: fail with version_conflict if the item changed meanwhile.
 const ifMatch = (version?: number): Record<string, string> =>
 	version ? { 'If-Match': `"${version}"` } : {};
@@ -195,6 +236,33 @@ export const api = {
 		/** Download URL. The server always sends files as attachments. */
 		contentUrl: (id: string) => `/api/v1/files/${enc(id)}/content`,
 		usage: () => request<Usage>('GET', '/usage')
+	},
+
+	shares: {
+		list: () => request<{ shares: Share[] }>('GET', '/shares'),
+		forNode: (nodeId: string) => request<{ shares: Share[] }>('GET', `/files/${enc(nodeId)}/shares`),
+		create: (nodeId: string, opts: { password?: string; expires_at?: string }) =>
+			request<Share>('POST', `/files/${enc(nodeId)}/shares`, opts),
+		revoke: (id: string) => request<void>('DELETE', `/shares/${enc(id)}`)
+	},
+
+	/** Share-link visitors: no login. `access` comes from unlock() for password links. */
+	publicShare: {
+		info: (token: string, access = '') =>
+			request<PublicShareInfo>('GET', `/public/shares/${enc(token)}`, undefined, accessHeader(access)),
+		unlock: (token: string, password: string) =>
+			request<{ access_token: string; expires_in: number }>('POST', `/public/shares/${enc(token)}/unlock`, {
+				password
+			}),
+		children: (token: string, path: string, access = '') =>
+			request<{ folder: PublicNode; children: PublicNode[] }>(
+				'GET',
+				`/public/shares/${enc(token)}/children?path=${enc(path)}`,
+				undefined,
+				accessHeader(access)
+			),
+		contentUrl: (token: string, path: string, access = '') =>
+			`/api/v1/public/shares/${enc(token)}/content?path=${enc(path)}${access ? `&access=${enc(access)}` : ''}`
 	},
 
 	trash: {

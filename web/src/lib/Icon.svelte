@@ -22,7 +22,9 @@
 		edit: ['M4 20h4L19 9l-4-4L4 16z', 'm13.5 6.5 4 4'],
 		chevronRight: ['m9 6 6 6-6 6'],
 		restore: ['M4 12a8 8 0 1 0 2.3-5.6', 'M4 4v4h4'],
-		close: ['M6 6l12 12M18 6 6 18']
+		close: ['M6 6l12 12M18 6 6 18'],
+		link: ['M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1', 'M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1'],
+		copy: ['M9 9h10v12H9z', 'M5 15V3h10']
 	} as const;
 
 	export type IconName = keyof typeof paths;

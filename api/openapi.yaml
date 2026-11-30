@@ -386,6 +386,166 @@ paths:
         "204": { description: Revoked. }
         "404": { $ref: "#/components/responses/Error" }
 
+  /files/{id}/shares:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: listNodeShares
+      summary: Share links to a file or folder
+      tags: [shares]
+      responses:
+        "200": { $ref: "#/components/responses/Shares" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createShare
+      summary: Create a read-only share link
+      description: |
+        Anyone with the link can download the file, or browse and download
+        everything in the folder. Optional password (at least 6 characters,
+        stored with Argon2id) and expiry. The link follows the item through
+        renames and moves, pauses while it is in the trash, and is deleted
+        with it.
+      tags: [shares]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                password: { type: string, minLength: 6 }
+                expires_at: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Share" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /shares:
+    get:
+      operationId: listShares
+      summary: All of the user's share links, newest first
+      tags: [shares]
+      responses:
+        "200": { $ref: "#/components/responses/Shares" }
+
+  /shares/{id}:
+    delete:
+      operationId: revokeShare
+      summary: Revoke a share link
+      tags: [shares]
+      parameters: [{ $ref: "#/components/parameters/NodeId" }]
+      responses:
+        "204": { description: Revoked. Unlocked visitors lose access too. }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      operationId: publicShareInfo
+      summary: What a share link points to (no login)
+      description: |
+        For a password link without a valid access token, only
+        `password_required` and `expires_at` are returned, not the item.
+        Unknown, revoked and trashed links are 404; expired ones 410.
+        Repeated misses from one IP are rate-limited.
+      tags: [public]
+      security: []
+      parameters: [{ $ref: "#/components/parameters/ShareAccess" }]
+      responses:
+        "200":
+          description: Link info
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [password_required, expires_at]
+                properties:
+                  password_required: { type: boolean }
+                  expires_at: { type: [string, "null"], format: date-time }
+                  item: { $ref: "#/components/schemas/PublicNode" }
+        "404": { $ref: "#/components/responses/Error" }
+        "410": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}/unlock:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    post:
+      operationId: unlockShare
+      summary: Unlock a password-protected link
+      description: Returns an access token valid for one hour. 10 wrong passwords per IP and link are rate-limited.
+      tags: [public]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties:
+                password: { type: string }
+      responses:
+        "200":
+          description: Unlocked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [access_token, expires_in]
+                properties:
+                  access_token: { type: string }
+                  expires_in: { type: integer }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}/children:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      operationId: publicShareChildren
+      summary: List a folder inside a shared folder
+      tags: [public]
+      security: []
+      parameters:
+        - { name: path, in: query, schema: { type: string, default: "/" }, description: Relative to the shared folder. }
+        - { $ref: "#/components/parameters/ShareAccess" }
+      responses:
+        "200":
+          description: Listing
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folder, children]
+                properties:
+                  folder: { $ref: "#/components/schemas/PublicNode" }
+                  children: { type: array, items: { $ref: "#/components/schemas/PublicNode" } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}/content:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      operationId: publicShareDownload
+      summary: Download a shared file
+      description: Always an attachment with a sandboxing CSP. Supports Range.
+      tags: [public]
+      security: []
+      parameters:
+        - { name: path, in: query, schema: { type: string, default: "/" }, description: Relative to the shared item. }
+        - { name: access, in: query, schema: { type: string }, description: Access token from unlock, for plain download links. }
+        - { $ref: "#/components/parameters/ShareAccess" }
+      responses:
+        "200":
+          description: File content
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /files:
     get:
       operationId: resolvePath
@@ -733,6 +893,16 @@ components:
       in: header
       description: 'The node version the client last saw, e.g. `"3"`. If it no longer matches: 409 `version_conflict`.'
       schema: { type: string }
+    ShareToken:
+      name: token
+      in: path
+      required: true
+      schema: { type: string, minLength: 24, maxLength: 24 }
+    ShareAccess:
+      name: Kumokeep-Share-Access
+      in: header
+      description: Access token from /unlock, for password-protected links.
+      schema: { type: string }
     Limit:
       name: limit
       in: query
@@ -775,6 +945,34 @@ components:
         role: { $ref: "#/components/schemas/Role" }
         locale: { $ref: "#/components/schemas/Locale" }
         created_at: { type: string, format: date-time }
+
+    Share:
+      type: object
+      required: [id, node_id, url, name, kind, path, has_password, expires_at, created_at, downloads, last_accessed_at, available]
+      properties:
+        id: { type: string, format: uuid }
+        node_id: { type: string, format: uuid }
+        url: { type: string, format: uri, example: "https://cloud.example.com/s/cu_qyAZlna0Wt4DMApJkEY_Z" }
+        name: { type: string }
+        kind: { type: string, enum: [file, dir] }
+        path: { type: string }
+        has_password: { type: boolean }
+        expires_at: { type: [string, "null"], format: date-time }
+        created_at: { type: string, format: date-time }
+        downloads: { type: integer }
+        last_accessed_at: { type: [string, "null"], format: date-time }
+        available: { type: boolean, description: False while the item is in the trash or after expiry. }
+
+    PublicNode:
+      type: object
+      required: [name, kind, path, size, mtime_ms]
+      properties:
+        name: { type: string }
+        kind: { type: string, enum: [file, dir] }
+        path: { type: string, description: Relative to the shared item. }
+        size: { type: integer, format: int64 }
+        mime: { type: string }
+        mtime_ms: { type: integer, format: int64 }
 
     AppPassword:
       type: object
@@ -888,6 +1086,12 @@ components:
         | `insufficient_scope` | 403 | | `scope` (when a scope is missing) |
         | `invalid_app_password_name` | 400 | `name` | `max` |
         | `too_many_app_passwords` | 400 | | `max` |
+        | `invalid_share_password` | 400 | `password` | `min` |
+        | `invalid_expiry` | 400 | `expires_at` | |
+        | `too_many_shares` | 400 | | `max` |
+        | `share_password_required` | 401 | | |
+        | `wrong_share_password` | 403 | | |
+        | `share_expired` | 410 | | |
       enum:
         - bad_request
         - password_too_short
@@ -931,6 +1135,12 @@ components:
         - insufficient_scope
         - invalid_app_password_name
         - too_many_app_passwords
+        - invalid_share_password
+        - invalid_expiry
+        - too_many_shares
+        - share_password_required
+        - wrong_share_password
+        - share_expired
 
     Error:
       type: object
@@ -949,6 +1159,15 @@ components:
           description: "Values for the translated message, e.g. `{\"min\": 12}`."
 
   responses:
+    Shares:
+      description: Share links
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [shares]
+            properties:
+              shares: { type: array, items: { $ref: "#/components/schemas/Share" } }
     Node:
       description: A file or folder. The ETag header is its quoted version.
       headers:

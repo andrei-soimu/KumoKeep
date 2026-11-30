@@ -14,6 +14,7 @@
 	// Apps without an href aren't built yet and show as "soon".
 	const apps: { icon: IconName; label: () => string; href?: string }[] = [
 		{ icon: 'folder', label: m.nav_files, href: '/files' },
+		{ icon: 'link', label: m.nav_shares, href: '/shares' },
 		{ icon: 'trash', label: m.nav_trash, href: '/trash' },
 		{ icon: 'note', label: m.nav_notes },
 		{ icon: 'photo', label: m.nav_photos },
