@@ -143,7 +143,7 @@ func (q *Queries) DeleteExpiredDeviceTokens(ctx context.Context, expiresAt int64
 }
 
 const getAccessToken = `-- name: GetAccessToken :one
-SELECT devices.id, devices.user_id, devices.name, devices.kind, devices.scopes, devices.created_at, devices.last_seen_at, devices.last_ip, devices.revoked_at, users.id, users.username, users.email, users.password_hash, users.role, users.quota_bytes, users.created_at, users.updated_at, users.disabled_at, users.locale
+SELECT devices.id, devices.user_id, devices.name, devices.kind, devices.scopes, devices.created_at, devices.last_seen_at, devices.last_ip, devices.revoked_at, users.id, users.username, users.email, users.password_hash, users.role, users.quota_bytes, users.created_at, users.updated_at, users.disabled_at, users.locale, users.journal_floor
 FROM device_tokens
 JOIN devices ON devices.id = device_tokens.device_id
 JOIN users ON users.id = devices.user_id
@@ -184,6 +184,7 @@ func (q *Queries) GetAccessToken(ctx context.Context, arg GetAccessTokenParams) 
 		&i.User.UpdatedAt,
 		&i.User.DisabledAt,
 		&i.User.Locale,
+		&i.User.JournalFloor,
 	)
 	return i, err
 }

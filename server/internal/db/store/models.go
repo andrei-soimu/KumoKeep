@@ -145,4 +145,5 @@ type User struct {
 	UpdatedAt    int64
 	DisabledAt   sql.NullInt64
 	Locale       string
+	JournalFloor int64
 }

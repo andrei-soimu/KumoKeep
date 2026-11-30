@@ -192,7 +192,7 @@ func (s *Service) finalize(ctx context.Context, root *os.Root, up store.Upload) 
 			_ = s.terminate(ctx, root, up.UserID, up.ID)
 		}
 	}()
-	sum, head, err := hashFile(root, uploadPath(up.ID))
+	sum, head, err := hashFile(root, uploadPath(up.ID), true)
 	if err != nil {
 		return nil, err
 	}
@@ -303,8 +303,9 @@ func (s *Service) commit(ctx context.Context, root *os.Root, p pendingFile) (*No
 }
 
 // hashFile returns the SHA-256 of a file and its first 512 bytes (for MIME
-// sniffing), and fsyncs it so the content is durable before it is published.
-func hashFile(root *os.Root, name string) ([]byte, []byte, error) {
+// sniffing). With sync it also fsyncs the file, so content about to be
+// published is durable first.
+func hashFile(root *os.Root, name string, sync bool) ([]byte, []byte, error) {
 	f, err := root.Open(name)
 	if err != nil {
 		return nil, nil, err
@@ -321,8 +322,10 @@ func hashFile(root *os.Root, name string) ([]byte, []byte, error) {
 	if _, err := io.Copy(h, f); err != nil {
 		return nil, nil, err
 	}
-	if err := f.Sync(); err != nil {
-		return nil, nil, err
+	if sync {
+		if err := f.Sync(); err != nil {
+			return nil, nil, err
+		}
 	}
 	return h.Sum(nil), head, nil
 }

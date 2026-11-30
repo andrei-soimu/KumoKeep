@@ -773,6 +773,14 @@ paths:
                   cursor: { type: integer, format: int64, description: Pass to the next call. }
                   has_more: { type: boolean }
         "400": { $ref: "#/components/responses/Error" }
+        "410":
+          description: |
+            `cursor_expired`: the journal was pruned past this cursor (records
+            of permanently deleted items are kept for 90 days), so deletions
+            may have been missed. Sync again from `/sync/snapshot`.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Error" }
 
   /sync/events:
     get:
@@ -1069,6 +1077,7 @@ components:
         | `invalid_move` | 400 | | |
         | `invalid_upload` | 400 | metadata key or header | |
         | `invalid_cursor` | 400 | | |
+        | `cursor_expired` | 410 | | |
         | `checksum_mismatch` | 400 | | |
         | `root_readonly` | 403 | | |
         | `name_taken` | 409 | `name` | |
@@ -1118,6 +1127,7 @@ components:
         - invalid_move
         - invalid_upload
         - invalid_cursor
+        - cursor_expired
         - checksum_mismatch
         - root_readonly
         - name_taken

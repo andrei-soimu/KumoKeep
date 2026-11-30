@@ -182,6 +182,7 @@
 	"error_checksum_mismatch": "Il file si è danneggiato durante il caricamento. Riprova.",
 	"error_invalid_upload": "La richiesta di caricamento non è valida.",
 	"error_invalid_cursor": "Lo stato di sincronizzazione non è valido. Serve una sincronizzazione completa.",
+	"error_cursor_expired": "Questo dispositivo è rimasto offline troppo a lungo per recuperare. Serve una sincronizzazione completa.",
 	"error_invalid_redirect_uri": "L’app ha inviato un indirizzo di ritorno non valido. Riavvia l’accesso dall’app.",
 	"error_invalid_scope": "L’app ha chiesto permessi che non esistono.",
 	"error_invalid_code_challenge": "Alla richiesta di accesso manca il controllo di sicurezza. Aggiorna l’app e riprova.",

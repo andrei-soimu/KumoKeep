@@ -46,6 +46,7 @@ export type ErrorCode =
 	| 'checksum_mismatch'
 	| 'invalid_upload'
 	| 'invalid_cursor'
+	| 'cursor_expired'
 	| 'invalid_redirect_uri'
 	| 'invalid_scope'
 	| 'invalid_code_challenge'

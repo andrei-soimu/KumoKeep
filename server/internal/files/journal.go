@@ -7,6 +7,7 @@ import (
 	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/andrei-soimu/KumoKeep/server/internal/db/store"
 )
@@ -14,6 +15,11 @@ import (
 const (
 	DefaultPageSize = 500
 	MaxPageSize     = 1000
+
+	// JournalRetention is how long records of permanently deleted nodes stay
+	// in the journal. A client offline for longer may get cursor_expired and
+	// then syncs again from a snapshot.
+	JournalRetention = 90 * 24 * time.Hour
 )
 
 func clampLimit(n int) int {
@@ -111,6 +117,13 @@ func (s *Service) Changes(ctx context.Context, userID string, cursor int64, limi
 	if cursor < 0 {
 		return ChangesPage{}, ErrInvalidCursor
 	}
+	floor, err := s.q.JournalFloor(ctx, userID)
+	if err != nil {
+		return ChangesPage{}, err
+	}
+	if cursor < floor {
+		return ChangesPage{}, ErrCursorExpired
+	}
 	limit = clampLimit(limit)
 	rows, err := s.q.ChangedNodesSince(ctx, store.ChangedNodesSinceParams{UserID: userID, Seq: cursor, Limit: int64(limit + 1)})
 	if err != nil {
@@ -141,4 +154,50 @@ func (s *Service) Changes(ctx context.Context, userID string, cursor int64, limi
 		page.Changes = append(page.Changes, Change{ID: n.ID, Deleted: !live, Node: &Node{Node: n, Path: p}})
 	}
 	return page, nil
+}
+
+// PruneStats counts journal entries removed by PruneJournal.
+type PruneStats struct {
+	Compacted int64 // entries superseded by a later one for the same node
+	Expired   int64 // records of nodes purged more than JournalRetention ago
+}
+
+// PruneJournal keeps the change journal small:
+//
+//   - Compaction drops every entry except each node's latest. The feed only
+//     uses the latest entry per node, so this is invisible to every cursor.
+//   - Records of permanently deleted nodes are dropped after JournalRetention.
+//     That can hide a deletion from a cursor older than the record, so the
+//     user's journal floor is raised to it and such cursors get
+//     cursor_expired.
+func (s *Service) PruneJournal(ctx context.Context) (PruneStats, error) {
+	var st PruneStats
+	for { // in batches, so other writers aren't blocked for long
+		n, err := s.q.CompactChanges(ctx, 5000)
+		st.Compacted += n
+		if err != nil || n == 0 {
+			if err != nil {
+				return st, err
+			}
+			break
+		}
+	}
+	old, err := s.q.ListOldPurges(ctx, s.now().Add(-JournalRetention).Unix())
+	if err != nil {
+		return st, err
+	}
+	for _, o := range old {
+		err := s.tx(ctx, func(q *store.Queries, _ store.DBTX) error {
+			if err := q.RaiseJournalFloor(ctx, store.RaiseJournalFloorParams{Seq: o.Seq, UserID: o.UserID}); err != nil {
+				return err
+			}
+			n, err := q.DeleteOldPurges(ctx, store.DeleteOldPurgesParams{UserID: o.UserID, Seq: o.Seq})
+			st.Expired += n
+			return err
+		})
+		if err != nil {
+			return st, err
+		}
+	}
+	return st, nil
 }

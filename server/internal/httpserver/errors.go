@@ -23,6 +23,7 @@ var statusByCode = map[string]int{
 	"quota_exceeded":          http.StatusInsufficientStorage,
 	"insufficient_scope":      http.StatusForbidden,
 	"share_expired":           http.StatusGone,
+	"cursor_expired":          http.StatusGone,
 	"share_password_required": http.StatusUnauthorized,
 	"wrong_share_password":    http.StatusForbidden,
 }

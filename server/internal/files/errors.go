@@ -19,6 +19,7 @@ var (
 	ErrChecksum        = apperr.New("checksum_mismatch", "uploaded content doesn't match the expected SHA-256")
 	ErrInvalidUpload   = apperr.New("invalid_upload", "invalid upload metadata") // field: metadata key
 	ErrInvalidCursor   = apperr.New("invalid_cursor", "invalid sync cursor or page token")
+	ErrCursorExpired   = apperr.New("cursor_expired", "the journal was pruned past this cursor; sync again from a snapshot")
 )
 
 func conflict(current int64) error {

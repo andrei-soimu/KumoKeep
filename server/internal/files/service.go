@@ -520,6 +520,13 @@ func (s *Service) Purge(ctx context.Context, userID, id string) error {
 		if err != nil {
 			return err
 		}
+		root, err := s.root(ctx, q, userID)
+		if err != nil {
+			return err
+		}
+		if err := detachTrashed(ctx, dbtx, userID, id, root.ID); err != nil {
+			return err
+		}
 		if err := q.DeleteNode(ctx, store.DeleteNodeParams{ID: id, UserID: userID}); err != nil {
 			return err
 		}

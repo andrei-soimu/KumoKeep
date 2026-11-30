@@ -91,3 +91,21 @@ func listSubtree(ctx context.Context, db store.DBTX, userID string, start Node, 
 	}
 	return out, rows.Err()
 }
+
+// detachTrashed moves items that were trashed on their own from inside id's
+// subtree to the root, so deleting id (which cascades to its subtree) doesn't
+// take their index rows with it while their data is still in .trash. They
+// stay in the trash and restore to the root.
+func detachTrashed(ctx context.Context, db store.DBTX, userID, id, rootID string) error {
+	_, err := db.ExecContext(ctx, `
+		WITH RECURSIVE sub(id, trashed) AS (
+			SELECT id, 0 FROM nodes WHERE id = ? AND user_id = ?
+			UNION ALL
+			SELECT n.id, n.trashed_at IS NOT NULL
+			FROM nodes n JOIN sub ON n.parent_id = sub.id
+			WHERE n.user_id = ? AND sub.trashed = 0
+		)
+		UPDATE nodes SET parent_id = ? WHERE user_id = ? AND id IN (SELECT id FROM sub WHERE trashed)`,
+		id, userID, userID, rootID, userID)
+	return err
+}

@@ -58,7 +58,44 @@ INSERT INTO changes (user_id, node_id, op, created_at) VALUES (?, ?, ?, ?)
 RETURNING seq;
 
 -- name: CurrentCursor :one
-SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM changes WHERE user_id = ?;
+-- Never below the journal floor: pruning may remove a user's newest entries.
+SELECT CAST(MAX(
+    COALESCE((SELECT MAX(seq) FROM changes WHERE changes.user_id = sqlc.arg(user_id)), 0),
+    COALESCE((SELECT journal_floor FROM users WHERE users.id = sqlc.arg(user_id)), 0)
+) AS INTEGER);
+
+-- name: JournalFloor :one
+SELECT journal_floor FROM users WHERE id = ?;
+
+-- name: CompactChanges :execrows
+-- Drops entries superseded by a later entry for the same node. The feed only
+-- uses each node's latest entry, so no cursor sees a difference.
+DELETE FROM changes WHERE seq IN (
+    SELECT c.seq FROM changes c
+    WHERE EXISTS (
+        SELECT 1 FROM changes later
+        WHERE later.user_id = c.user_id AND later.node_id = c.node_id AND later.seq > c.seq
+    )
+    LIMIT ?
+);
+
+-- name: ListOldPurges :many
+SELECT user_id, CAST(MAX(seq) AS INTEGER) AS seq FROM changes
+WHERE op = 'purge' AND created_at < ?
+GROUP BY user_id;
+
+-- name: DeleteOldPurges :execrows
+DELETE FROM changes WHERE user_id = ? AND op = 'purge' AND seq <= ?;
+
+-- name: RaiseJournalFloor :exec
+UPDATE users SET journal_floor = MAX(journal_floor, CAST(sqlc.arg(seq) AS INTEGER)) WHERE id = sqlc.arg(user_id);
+
+-- name: ListUserIDs :many
+SELECT id FROM users ORDER BY created_at;
+
+-- name: SetNodeMtime :exec
+-- Rescans: the content is unchanged (same hash), only the timestamp moved.
+UPDATE nodes SET mtime_ms = ? WHERE id = ? AND user_id = ?;
 
 -- name: ChangedNodesSince :many
 SELECT node_id, CAST(MAX(seq) AS INTEGER) AS seq FROM changes

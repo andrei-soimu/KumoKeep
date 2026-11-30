@@ -52,6 +52,27 @@ func (q *Queries) ChangedNodesSince(ctx context.Context, arg ChangedNodesSincePa
 	return items, nil
 }
 
+const compactChanges = `-- name: CompactChanges :execrows
+DELETE FROM changes WHERE seq IN (
+    SELECT c.seq FROM changes c
+    WHERE EXISTS (
+        SELECT 1 FROM changes later
+        WHERE later.user_id = c.user_id AND later.node_id = c.node_id AND later.seq > c.seq
+    )
+    LIMIT ?
+)
+`
+
+// Drops entries superseded by a later entry for the same node. The feed only
+// uses each node's latest entry, so no cursor sees a difference.
+func (q *Queries) CompactChanges(ctx context.Context, limit int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, compactChanges, limit)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const createUpload = `-- name: CreateUpload :exec
 INSERT INTO uploads (id, user_id, parent_id, name, length, received, base_version, sha256, mtime_ms, created_at, expires_at)
 VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?)
@@ -87,9 +108,13 @@ func (q *Queries) CreateUpload(ctx context.Context, arg CreateUploadParams) erro
 }
 
 const currentCursor = `-- name: CurrentCursor :one
-SELECT CAST(COALESCE(MAX(seq), 0) AS INTEGER) FROM changes WHERE user_id = ?
+SELECT CAST(MAX(
+    COALESCE((SELECT MAX(seq) FROM changes WHERE changes.user_id = ?1), 0),
+    COALESCE((SELECT journal_floor FROM users WHERE users.id = ?1), 0)
+) AS INTEGER)
 `
 
+// Never below the journal floor: pruning may remove a user's newest entries.
 func (q *Queries) CurrentCursor(ctx context.Context, userID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, currentCursor, userID)
 	var column_1 int64
@@ -109,6 +134,23 @@ type DeleteNodeParams struct {
 func (q *Queries) DeleteNode(ctx context.Context, arg DeleteNodeParams) error {
 	_, err := q.db.ExecContext(ctx, deleteNode, arg.ID, arg.UserID)
 	return err
+}
+
+const deleteOldPurges = `-- name: DeleteOldPurges :execrows
+DELETE FROM changes WHERE user_id = ? AND op = 'purge' AND seq <= ?
+`
+
+type DeleteOldPurgesParams struct {
+	UserID string
+	Seq    int64
+}
+
+func (q *Queries) DeleteOldPurges(ctx context.Context, arg DeleteOldPurgesParams) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteOldPurges, arg.UserID, arg.Seq)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
 }
 
 const deleteUpload = `-- name: DeleteUpload :exec
@@ -336,6 +378,17 @@ func (q *Queries) InsertNode(ctx context.Context, arg InsertNodeParams) (Node, e
 	return i, err
 }
 
+const journalFloor = `-- name: JournalFloor :one
+SELECT journal_floor FROM users WHERE id = ?
+`
+
+func (q *Queries) JournalFloor(ctx context.Context, id string) (int64, error) {
+	row := q.db.QueryRowContext(ctx, journalFloor, id)
+	var journal_floor int64
+	err := row.Scan(&journal_floor)
+	return journal_floor, err
+}
+
 const listExpiredUploads = `-- name: ListExpiredUploads :many
 SELECT id, user_id, parent_id, name, length, received, base_version, sha256, mtime_ms, created_at, expires_at FROM uploads WHERE expires_at <= ?
 `
@@ -410,6 +463,40 @@ func (q *Queries) ListLiveChildren(ctx context.Context, arg ListLiveChildrenPara
 			&i.UpdatedAt,
 			&i.TrashedAt,
 		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOldPurges = `-- name: ListOldPurges :many
+SELECT user_id, CAST(MAX(seq) AS INTEGER) AS seq FROM changes
+WHERE op = 'purge' AND created_at < ?
+GROUP BY user_id
+`
+
+type ListOldPurgesRow struct {
+	UserID string
+	Seq    int64
+}
+
+func (q *Queries) ListOldPurges(ctx context.Context, createdAt int64) ([]ListOldPurgesRow, error) {
+	rows, err := q.db.QueryContext(ctx, listOldPurges, createdAt)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListOldPurgesRow{}
+	for rows.Next() {
+		var i ListOldPurgesRow
+		if err := rows.Scan(&i.UserID, &i.Seq); err != nil {
 			return nil, err
 		}
 		items = append(items, i)
@@ -505,6 +592,33 @@ func (q *Queries) ListTrashedBefore(ctx context.Context, trashedAt sql.NullInt64
 	return items, nil
 }
 
+const listUserIDs = `-- name: ListUserIDs :many
+SELECT id FROM users ORDER BY created_at
+`
+
+func (q *Queries) ListUserIDs(ctx context.Context) ([]string, error) {
+	rows, err := q.db.QueryContext(ctx, listUserIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []string{}
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const moveNode = `-- name: MoveNode :one
 UPDATE nodes SET parent_id = ?, name = ?, version = version + 1, updated_at = ?
 WHERE id = ? AND user_id = ?
@@ -546,6 +660,20 @@ func (q *Queries) MoveNode(ctx context.Context, arg MoveNodeParams) (Node, error
 	return i, err
 }
 
+const raiseJournalFloor = `-- name: RaiseJournalFloor :exec
+UPDATE users SET journal_floor = MAX(journal_floor, CAST(?1 AS INTEGER)) WHERE id = ?2
+`
+
+type RaiseJournalFloorParams struct {
+	Seq    int64
+	UserID string
+}
+
+func (q *Queries) RaiseJournalFloor(ctx context.Context, arg RaiseJournalFloorParams) error {
+	_, err := q.db.ExecContext(ctx, raiseJournalFloor, arg.Seq, arg.UserID)
+	return err
+}
+
 const restoreNode = `-- name: RestoreNode :one
 UPDATE nodes SET trashed_at = NULL, parent_id = ?, name = ?, version = version + 1, updated_at = ?
 WHERE id = ? AND user_id = ?
@@ -585,6 +713,22 @@ func (q *Queries) RestoreNode(ctx context.Context, arg RestoreNodeParams) (Node,
 		&i.TrashedAt,
 	)
 	return i, err
+}
+
+const setNodeMtime = `-- name: SetNodeMtime :exec
+UPDATE nodes SET mtime_ms = ? WHERE id = ? AND user_id = ?
+`
+
+type SetNodeMtimeParams struct {
+	MtimeMs int64
+	ID      string
+	UserID  string
+}
+
+// Rescans: the content is unchanged (same hash), only the timestamp moved.
+func (q *Queries) SetNodeMtime(ctx context.Context, arg SetNodeMtimeParams) error {
+	_, err := q.db.ExecContext(ctx, setNodeMtime, arg.MtimeMs, arg.ID, arg.UserID)
+	return err
 }
 
 const setUploadReceived = `-- name: SetUploadReceived :exec

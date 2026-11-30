@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 )
 
 type Config struct {
@@ -26,6 +27,10 @@ type Config struct {
 	Dev bool
 	// MaxUploadBytes caps the size of a single uploaded file.
 	MaxUploadBytes int64
+	// RescanInterval is how often users' files are rescanned for changes
+	// made outside KumoKeep. 0 disables periodic rescans (startup and
+	// SIGHUP rescans still run).
+	RescanInterval time.Duration
 }
 
 func FromEnv() (*Config, error) {
@@ -56,6 +61,14 @@ func FromEnv() (*Config, error) {
 	if v := os.Getenv("KUMOKEEP_MAX_UPLOAD_BYTES"); v != "" {
 		if c.MaxUploadBytes, err = strconv.ParseInt(v, 10, 64); err != nil || c.MaxUploadBytes <= 0 {
 			return nil, fmt.Errorf("KUMOKEEP_MAX_UPLOAD_BYTES: must be a positive number of bytes")
+		}
+	}
+
+	c.RescanInterval = 6 * time.Hour
+	if v := os.Getenv("KUMOKEEP_RESCAN_INTERVAL"); v != "" {
+		if c.RescanInterval, err = time.ParseDuration(v); err != nil || c.RescanInterval < 0 ||
+			c.RescanInterval > 0 && c.RescanInterval < time.Minute {
+			return nil, fmt.Errorf("KUMOKEEP_RESCAN_INTERVAL: must be a duration of at least 1m (like 6h), or 0 to disable")
 		}
 	}
 

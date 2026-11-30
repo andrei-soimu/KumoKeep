@@ -58,7 +58,7 @@ func (q *Queries) CreateAppPassword(ctx context.Context, arg CreateAppPasswordPa
 }
 
 const getAppPasswordWithUser = `-- name: GetAppPasswordWithUser :one
-SELECT app_passwords.id, app_passwords.user_id, app_passwords.name, app_passwords.token_hash, app_passwords.created_at, app_passwords.last_used_at, app_passwords.last_ip, app_passwords.revoked_at, users.id, users.username, users.email, users.password_hash, users.role, users.quota_bytes, users.created_at, users.updated_at, users.disabled_at, users.locale
+SELECT app_passwords.id, app_passwords.user_id, app_passwords.name, app_passwords.token_hash, app_passwords.created_at, app_passwords.last_used_at, app_passwords.last_ip, app_passwords.revoked_at, users.id, users.username, users.email, users.password_hash, users.role, users.quota_bytes, users.created_at, users.updated_at, users.disabled_at, users.locale, users.journal_floor
 FROM app_passwords
 JOIN users ON users.id = app_passwords.user_id
 WHERE app_passwords.token_hash = ? AND app_passwords.revoked_at IS NULL
@@ -91,6 +91,7 @@ func (q *Queries) GetAppPasswordWithUser(ctx context.Context, tokenHash []byte) 
 		&i.User.UpdatedAt,
 		&i.User.DisabledAt,
 		&i.User.Locale,
+		&i.User.JournalFloor,
 	)
 	return i, err
 }

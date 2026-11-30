@@ -24,7 +24,7 @@ func (q *Queries) CountUsers(ctx context.Context) (int64, error) {
 const createUser = `-- name: CreateUser :one
 INSERT INTO users (id, username, email, password_hash, role, quota_bytes, locale, created_at, updated_at)
 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-RETURNING id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale
+RETURNING id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale, journal_floor
 `
 
 type CreateUserParams struct {
@@ -63,12 +63,13 @@ func (q *Queries) CreateUser(ctx context.Context, arg CreateUserParams) (User, e
 		&i.UpdatedAt,
 		&i.DisabledAt,
 		&i.Locale,
+		&i.JournalFloor,
 	)
 	return i, err
 }
 
 const getUserByEmail = `-- name: GetUserByEmail :one
-SELECT id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale FROM users WHERE email = ?
+SELECT id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale, journal_floor FROM users WHERE email = ?
 `
 
 func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error) {
@@ -85,12 +86,13 @@ func (q *Queries) GetUserByEmail(ctx context.Context, email string) (User, error
 		&i.UpdatedAt,
 		&i.DisabledAt,
 		&i.Locale,
+		&i.JournalFloor,
 	)
 	return i, err
 }
 
 const getUserByID = `-- name: GetUserByID :one
-SELECT id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale FROM users WHERE id = ?
+SELECT id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale, journal_floor FROM users WHERE id = ?
 `
 
 func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -107,12 +109,13 @@ func (q *Queries) GetUserByID(ctx context.Context, id string) (User, error) {
 		&i.UpdatedAt,
 		&i.DisabledAt,
 		&i.Locale,
+		&i.JournalFloor,
 	)
 	return i, err
 }
 
 const getUserByUsername = `-- name: GetUserByUsername :one
-SELECT id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale FROM users WHERE username = ?
+SELECT id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale, journal_floor FROM users WHERE username = ?
 `
 
 func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User, error) {
@@ -129,13 +132,14 @@ func (q *Queries) GetUserByUsername(ctx context.Context, username string) (User,
 		&i.UpdatedAt,
 		&i.DisabledAt,
 		&i.Locale,
+		&i.JournalFloor,
 	)
 	return i, err
 }
 
 const updateUserLocale = `-- name: UpdateUserLocale :one
 UPDATE users SET locale = ?, updated_at = ? WHERE id = ?
-RETURNING id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale
+RETURNING id, username, email, password_hash, role, quota_bytes, created_at, updated_at, disabled_at, locale, journal_floor
 `
 
 type UpdateUserLocaleParams struct {
@@ -158,6 +162,7 @@ func (q *Queries) UpdateUserLocale(ctx context.Context, arg UpdateUserLocalePara
 		&i.UpdatedAt,
 		&i.DisabledAt,
 		&i.Locale,
+		&i.JournalFloor,
 	)
 	return i, err
 }

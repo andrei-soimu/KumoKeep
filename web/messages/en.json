@@ -182,6 +182,7 @@
 	"error_checksum_mismatch": "The file was damaged during upload. Please try again.",
 	"error_invalid_upload": "The upload request was invalid.",
 	"error_invalid_cursor": "The sync state is invalid. A full resync is needed.",
+	"error_cursor_expired": "This device was offline too long to catch up. A full resync is needed.",
 	"error_invalid_redirect_uri": "The app sent an invalid return address. Start signing in again from the app.",
 	"error_invalid_scope": "The app asked for permissions that don’t exist.",
 	"error_invalid_code_challenge": "The sign-in request is missing its security check. Update the app and try again.",

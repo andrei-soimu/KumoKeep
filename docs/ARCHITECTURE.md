@@ -145,7 +145,7 @@ $KUMOKEEP_DATA_DIR/
 - File metadata (size, SHA-256, MIME type, version, photo EXIF) is indexed in
   SQLite. The filesystem is the source of truth for file contents; a rescan
   rebuilds the index and records any changes made outside KumoKeep in the
-  change journal.
+  change journal (see *Rescans* under the sync API).
 - Disk encryption (LUKS) protects data at rest. The app does not encrypt files
   itself, except the vault (end-to-end, see below).
 
@@ -403,7 +403,13 @@ basis for reliable two-way sync.
   increasing `seq` and records the node and operation (`create`, `update`,
   `move`, `delete`, `restore`, `purge`). The feed is **state-based**: a client
   gets the current state of each node changed since its cursor, once.
-  (Pruning old entries, with `410 Gone` for expired cursors, comes later.)
+- **Journal pruning** (hourly): compaction keeps only each node's latest
+  entry, which no cursor can tell apart, so the journal stays at about one
+  row per node. Records of permanently deleted nodes are kept for 90 days;
+  dropping them raises the user's `journal_floor`, and a cursor below it gets
+  `410 cursor_expired` (it might have missed a deletion), after which the
+  client syncs again from a snapshot. The current cursor never drops below
+  the floor.
 - Changes for one user are serialised by a per-user lock: disk operation, index
   update and journal entry happen together, and the disk step is undone if the
   transaction fails.
@@ -438,6 +444,28 @@ place. Bytes received before a dropped connection are kept for 24 hours.
 
 **Hashes.** SHA-256 of the content lets clients skip uploads of unchanged files,
 detect local renames (same hash, new path) and verify downloads.
+
+**Rescans** pick up changes made directly in `users/<uuid>/files` (an admin
+copying files in, a restore from backup). They run at startup, every
+`KUMOKEEP_RESCAN_INTERVAL` (6 hours by default) and on `SIGHUP`
+(`docker kill -s HUP kumokeep` after copying files in). Every difference goes
+through the journal like any other change:
+
+- New files and folders are indexed. Names that aren't NFC (copied from
+  macOS) are renamed to NFC on disk if that name is free.
+- Files whose size or mtime changed are re-hashed; different content is an
+  `update`, a bare timestamp change only refreshes `mtime_ms`.
+- Indexed items gone from disk, and trashed items whose `.trash` data is
+  gone, are purged. An item that changed kind is purged and re-added.
+- Skipped, and left alone: symlinks, sockets and devices, names KumoKeep
+  doesn't allow, and files modified in the last 5 seconds (maybe still being
+  written; the next rescan gets them).
+
+Unchanged files cost one `stat`. Hashing runs without the user's lock, and
+each change is applied under the lock only if neither the disk entry nor the
+index moved in between, so a rescan never undoes a concurrent upload, move or
+delete. Quotas aren't enforced on files added this way; they count towards
+usage from then on.
 
 ## Desktop client (Linux)
 
@@ -485,7 +513,9 @@ The user maps local folders to server folders. Defaults offered on first run:
 
 - **State DB** (SQLite, `$XDG_STATE_HOME/kumokeep/sync.db`): for each synced
   file, the path, size, mtime, SHA-256 and server node id/version at the last
-  successful sync, plus the server cursor per pair.
+  successful sync, plus the server cursor per pair. On `410 cursor_expired`
+  the client takes a fresh snapshot and runs the same three-way comparison
+  against it, so nothing is lost, only re-checked.
 - **Three-way comparison** of the last synced state against the current local
   file and the current server node decides each action:
 
@@ -614,6 +644,7 @@ Environment variables (a config file may be added later):
 | `KUMOKEEP_CONTENT_URL` | *(empty)* | Optional separate origin for serving user content. |
 | `KUMOKEEP_TRUST_PROXY` | `false` | Take the client IP from the rightmost `X-Forwarded-For` entry. Enable only behind your own proxy. |
 | `KUMOKEEP_MAX_UPLOAD_BYTES` | `68719476736` (64 GiB) | Largest single file accepted. |
+| `KUMOKEEP_RESCAN_INTERVAL` | `6h` | How often to rescan users' files for changes made outside KumoKeep (at least `1m`; `0` disables, leaving startup and `SIGHUP` rescans). |
 | `KUMOKEEP_DEV` | `false` | Development mode: human-readable debug logs. Cookies get `Secure` whenever the base URL is `https`. |
 
 ## Deployment
@@ -629,7 +660,7 @@ Environment variables (a config file may be added later):
    Localisation set up: Paraglide with `en`/`it`, translated login and
    registration pages, `users.locale` with a language switcher, specific API
    error codes, CI catalog check. *(done)*
-2. **Files + sync API:**
+2. **Files + sync API:** *(done)*
    - *Done:* node index, change journal, files/trash/usage API, sync snapshot,
      changes and events, tus uploads, quotas, trash expiry.
    - *Done:* device login (browser approval, PKCE, rotating tokens, scopes)
@@ -639,8 +670,8 @@ Environment variables (a config file may be added later):
      App passwords and WebDAV (tested with KDE's KIO client).
      Share links with optional password and expiry, a Shared links page and
      a public share page.
-   - *Next:* rescans to pick up files changed on disk outside KumoKeep,
-     journal pruning.
+   - *Done:* rescans for files changed on disk outside KumoKeep (startup,
+     interval, SIGHUP) and journal pruning with `410 cursor_expired`.
 3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
    folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
    AUR package. Notes and photos already sync as plain folders at this point.

@@ -277,6 +277,16 @@ func TestSyncSnapshotChangesAndEvents(t *testing.T) {
 	if r := e.do(t, "GET", "/api/v1/sync/changes?cursor=-1", "", nil); decodeError(t, r).Error != "invalid_cursor" {
 		t.Fatal("negative cursor accepted")
 	}
+
+	// After pruning past a cursor, it gets 410 and the client re-snapshots.
+	e.db.Exec(`UPDATE users SET journal_floor = ?`, ch.Cursor)
+	r := e.do(t, "GET", "/api/v1/sync/changes?cursor="+strconv.FormatInt(snap.Cursor, 10), "", nil)
+	if r.StatusCode != http.StatusGone || decodeError(t, r).Error != "cursor_expired" {
+		t.Fatalf("expired cursor: %d", r.StatusCode)
+	}
+	if r := e.do(t, "GET", "/api/v1/sync/changes?cursor="+strconv.FormatInt(ch.Cursor, 10), "", nil); r.StatusCode != http.StatusOK {
+		t.Fatalf("cursor at the floor: %d", r.StatusCode)
+	}
 }
 
 func TestFilesRequireLogin(t *testing.T) {

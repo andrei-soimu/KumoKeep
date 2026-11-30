@@ -80,6 +80,7 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	checksum_mismatch: () => m.error_checksum_mismatch(),
 	invalid_upload: () => m.error_invalid_upload(),
 	invalid_cursor: () => m.error_invalid_cursor(),
+	cursor_expired: () => m.error_cursor_expired(),
 	invalid_redirect_uri: () => m.error_invalid_redirect_uri(),
 	invalid_scope: () => m.error_invalid_scope(),
 	invalid_code_challenge: () => m.error_invalid_code_challenge(),

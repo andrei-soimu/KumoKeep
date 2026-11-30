@@ -116,6 +116,7 @@ func serve() error {
 	cfg, log := svc.cfg, svc.log
 
 	go cleanupLoop(ctx, svc)
+	go rescanLoop(ctx, svc)
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
@@ -169,10 +170,48 @@ func cleanupLoop(ctx context.Context, svc *services) {
 		report("removed expired uploads", int64(u), err)
 		p, err := svc.files.PurgeExpiredTrash(ctx)
 		report("purged expired trash", int64(p), err)
+		j, err := svc.files.PruneJournal(ctx)
+		report("pruned change journal", j.Compacted+j.Expired, err)
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
+		}
+	}
+}
+
+// rescanLoop picks up changes made to users' files outside KumoKeep: once at
+// startup, every KUMOKEEP_RESCAN_INTERVAL, and on SIGHUP (for example right
+// after copying files into the data directory).
+func rescanLoop(ctx context.Context, svc *services) {
+	hup := make(chan os.Signal, 1)
+	signal.Notify(hup, syscall.SIGHUP)
+	defer signal.Stop(hup)
+	var tick <-chan time.Time
+	if svc.cfg.RescanInterval > 0 {
+		t := time.NewTicker(svc.cfg.RescanInterval)
+		defer t.Stop()
+		tick = t.C
+	}
+	for {
+		start := time.Now()
+		st, err := svc.files.RescanAll(ctx)
+		if err != nil && ctx.Err() == nil {
+			svc.log.Error("rescan failed", "err", err)
+		} else if err == nil {
+			level := slog.LevelDebug
+			if st.Changed() || st.Skipped > 0 {
+				level = slog.LevelInfo
+			}
+			svc.log.Log(ctx, level, "rescan finished", "added", st.Added, "updated", st.Updated, "removed", st.Removed,
+				"skipped", st.Skipped, "took_ms", time.Since(start).Milliseconds())
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick:
+		case <-hup:
+			svc.log.Info("rescan requested (SIGHUP)")
 		}
 	}
 }
