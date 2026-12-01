@@ -109,12 +109,16 @@ KumoKeep/
 │       └── jobs/             # (planned) SQLite-backed job queue
 ├── web/                      # SvelteKit app
 ├── mobile/                   # Flutter app
-├── desktop/                  # (planned) Go module: github.com/andrei-soimu/KumoKeep/desktop
-│   ├── cmd/kumokeep-sync/    # headless sync daemon (systemd user service)
-│   ├── cmd/kumokeep-desktop/ # Wails tray + window app, talks to the daemon
-│   ├── internal/syncengine/  # sync algorithm, local state DB, watcher
-│   ├── internal/api/         # API client generated from api/openapi.yaml
-│   └── ui/                   # Svelte UI for the Wails app
+├── desktop/                  # Go module: github.com/andrei-soimu/KumoKeep/desktop
+│   ├── cmd/kumokeep-sync/    # sync daemon + CLI (systemd user service)
+│   ├── cmd/kumokeep-desktop/ # (planned) Wails tray + window app, talks to the daemon
+│   ├── internal/syncengine/  # sync algorithm (mirror, scan, plan, execute)
+│   ├── internal/state/       # local state DB: server mirror, base, conflicts
+│   ├── internal/api/         # API client (hand-written, follows api/openapi.yaml)
+│   ├── internal/login/       # browser sign-in (loopback + PKCE)
+│   ├── internal/…            # config, secrets (keyring), ignore, trash, i18n
+│   ├── packaging/            # systemd user unit
+│   └── ui/                   # (planned) Svelte UI for the Wails app
 ├── deploy/                   # Dockerfile, Caddyfile, example config
 └── docs/
 ```
@@ -484,7 +488,12 @@ Linux only for now; the engine is plain Go, so Windows and macOS can follow.
 
 - **`kumokeep-sync`** does all the work and runs as a systemd user service, so
   sync continues when the window is closed, starts at login, and also works on a
-  headless machine. It has a CLI for setup and status (`kumokeep-sync status`).
+  headless machine. It has a CLI for setup and status: `login <server>`,
+  `logout`, `add <local> <server>` / `add --defaults`, `remove`, `status`,
+  `sync` (once), `run` (the daemon) and `allow-deletes`. A lock file makes sure
+  only one process uses the device's tokens (two refreshing at once would trip
+  reuse detection and revoke the device). The daemon exits with status 3 when
+  the device was revoked, which the unit's `RestartPreventExitStatus` honours.
 - **`kumokeep-desktop`** is a thin Wails app: tray icon with status, a window for
   folder pairs, conflicts, activity and settings. It talks to the daemon over
   `$XDG_RUNTIME_DIR/kumokeep/sync.sock` (permissions 0600, so only your user).
@@ -506,16 +515,23 @@ The user maps local folders to server folders. Defaults offered on first run:
 - All pairs are **two-way**. Pairs may not overlap; a pair on a parent folder
   automatically excludes server folders covered by a more specific pair.
 - Ignore rules: built-in defaults (`*.part`, `*.swp`, `*~`, `.~lock.*`,
-  `.git/`) plus an optional `.kumokeepignore` per pair (gitignore syntax).
+  `.git/`, `.Trash-*/`, the client's own `.kumokeep-*` temporary files) plus
+  an optional `.kumokeepignore` at a pair's root (gitignore syntax). The file
+  itself is synced, so all devices share the rules. Ignored items are left
+  alone on both sides. Server folders covered by another pair, and the local
+  folders with the same names, are skipped by the outer pair.
 - Symlinks are not followed; they are skipped with a warning.
 
 ### Sync engine
 
-- **State DB** (SQLite, `$XDG_STATE_HOME/kumokeep/sync.db`): for each synced
-  file, the path, size, mtime, SHA-256 and server node id/version at the last
-  successful sync, plus the server cursor per pair. On `410 cursor_expired`
-  the client takes a fresh snapshot and runs the same three-way comparison
-  against it, so nothing is lost, only re-checked.
+- **State DB** (SQLite, `$XDG_STATE_HOME/kumokeep/sync.db`): a mirror of the
+  account's server tree (one snapshot, then the changes feed from one
+  account-wide cursor; folders that reappear from the trash are listed with a
+  subtree snapshot), and per pair, for each synced item, the path, size,
+  mtime, SHA-256 and server node id/version at the last successful sync (the
+  *base*). On `410 cursor_expired` the client takes a fresh snapshot and runs
+  the same three-way comparison against it, so nothing is lost, only
+  re-checked. Unchanged files (same size and mtime as the base) aren't read.
 - **Three-way comparison** of the last synced state against the current local
   file and the current server node decides each action:
 
@@ -529,21 +545,39 @@ The user maps local folders to server folders. Defaults offered on first run:
   | unchanged | deleted | delete locally (to `~/.local/share/Trash`) |
   | deleted | changed | download again (an edit wins over a delete) |
 
+- **Folders** are created top-down before transfers. A folder deleted on one
+  side is deleted as one item (one trash entry) when nothing inside it
+  changed on the other side; otherwise it is kept for what changed, and the
+  unchanged rest is deleted.
+- **Renames** are detected, so they don't re-transfer content: a local file
+  that disappeared and a new local file with the same SHA-256 become a server
+  move (`PATCH`), and a server node that moved (same id, same hash) is renamed
+  locally. Folder renames therefore cost one request per file, no transfers.
 - **Conflicts** keep both versions: the server version keeps the name, the local
   one is renamed `name (conflict from <hostname> 2026-11-28 14.03).ext` and
-  uploaded too. The app lists conflicts so they can be resolved.
+  uploaded too. `kumokeep-sync status` lists conflicts until the copy is
+  deleted or renamed; the app will too.
 - **Local changes** are detected with inotify (`fsnotify`, one watch per
   directory) and a full rescan at startup and every 15 minutes, because inotify
   events can be dropped. If the inotify watch limit is too low, the app says so
   and falls back to periodic rescans.
 - **Remote changes** arrive via the SSE stream, then `sync/changes`.
 - **Safe writes:** downloads go to a temporary file in the same folder, are
-  checked against the SHA-256, then atomically renamed into place. A file being
-  written locally is uploaded only once it has been stable for a few seconds.
-- **Mass-delete guard:** if one pass would delete more than 50 files or more than
-  20% of a pair (on either side), sync of that pair pauses and the app asks for
-  confirmation. This protects against an unmounted disk or a mistaken `rm -r`
-  wiping the server, which matters most for two-way photo sync.
+  checked against the SHA-256, then atomically renamed into place, and only if
+  the destination is still exactly what the scan saw. A file modified in the
+  last 3 seconds may still be being written: that path is left alone in both
+  directions (never overwritten by a download) and the pass is retried
+  shortly. Every action re-checks the local item first; anything that moved
+  in between waits for the next pass.
+- **Missing roots:** if a pair's local folder is gone (unmounted disk) or its
+  server folder is gone (renamed or deleted), the pair pauses with an error
+  instead of reading it as "everything was deleted".
+- **Mass-delete guard:** if one pass would delete more than 50 files, or at
+  least 10 files and more than 20% of a pair, on either side, sync of that pair
+  pauses until the user approves (`kumokeep-sync allow-deletes <pair>`, later
+  the app). This protects against a mistaken `rm -r` wiping the server, or a
+  wiped server emptying every device, which matters most for two-way photo
+  sync. Each device asks for itself.
 - Deletes in both directions go to a trash (server trash, local XDG trash), so
   everything is recoverable.
 - Disk space is checked before downloads; large pairs (photos) sync newest first.
@@ -672,9 +706,16 @@ Environment variables (a config file may be added later):
      a public share page.
    - *Done:* rescans for files changed on disk outside KumoKeep (startup,
      interval, SIGHUP) and journal pruning with `410 cursor_expired`.
-3. **Linux desktop client v1:** sync daemon, tray app, browser login, two-way
-   folder pairs (files, `Notes/`, `Photos/`), conflicts, mass-delete guard,
-   AUR package. Notes and photos already sync as plain folders at this point.
+3. **Linux desktop client v1:**
+   - *Done:* `kumokeep-sync` daemon and CLI: browser login (keyring, file
+     fallback), two-way folder pairs (files, `Notes/`, `Photos/`) with nested
+     pair exclusion, three-way sync with conflicts and rename detection,
+     ignore rules, desktop trash, mass-delete guard, inotify + event stream +
+     periodic rescans, systemd user unit, English and Italian CLI. End-to-end
+     tests run against the real server.
+   - *Next:* control socket and the Wails tray/window app (status, pairs,
+     conflicts, approvals, login), then the AUR package.
+   Notes and photos already sync as plain folders at this point.
 4. **Notes:** Markdown index and FTS search, web editor, mobile offline sync.
 5. **Photos:** index over `Photos/`, jobs, thumbnails, timeline, albums,
    mobile auto-upload.

@@ -1,0 +1,90 @@
+# Client di sincronizzazione KumoKeep (kumokeep-sync), italiano.
+
+usage = """
+Uso: kumokeep-sync <comando>
+
+Configurazione:
+  login <server> [--name NOME] [--no-browser]
+                                 Accedi tramite il browser
+  logout                         Dimentica l’accesso di questo computer
+  add <cartella-locale> <cartella-server>
+                                 Sincronizza una cartella (in entrambe le direzioni)
+  add --defaults                 Aggiungi ~/KumoKeep, ~/Notes e ~/Pictures/KumoKeep
+  remove <coppia>                Smetti di sincronizzare una cartella (i file restano)
+
+Uso quotidiano:
+  status                         Cartelle, ultima sincronizzazione, problemi e conflitti
+  sync                           Sincronizza una volta adesso
+  run                            Continua a sincronizzare (lo esegue il servizio utente systemd)
+  allow-deletes <coppia>         Consenti un’eliminazione di massa in attesa
+
+Una <coppia> è l’id mostrato da "status", oppure la cartella locale.
+"""
+error_prefix = "Errore:"
+
+err_signed_out = "Questo computer non ha più l’accesso (è stato rimosso dalla pagina Dispositivi, o non è stato usato per 30 giorni). Esegui: kumokeep-sync login <server>"
+err_not_signed_in = "Non hai ancora effettuato l’accesso. Esegui: kumokeep-sync login <server>"
+err_daemon_running = "Il servizio di sincronizzazione è in esecuzione. Fermalo prima: systemctl --user stop kumokeep-sync"
+err_invalid_server = "Non sembra un indirizzo di server. Esempio: https://cloud.example.com"
+err_insecure_server = "Il server deve usare https (http è consentito solo per localhost)."
+err_pair_overlap = "Si sovrappone a una cartella già sincronizzata: {{.Detail}}"
+err_pair_not_found = "Nessuna cartella sincronizzata con questo id o percorso. Vedi: kumokeep-sync status"
+err_bad_local = "La cartella locale deve essere una cartella esistente."
+err_bad_remote = "La cartella del server deve essere un percorso come /Documenti."
+err_login_denied = "L’accesso è stato negato nel browser."
+err_login_timeout = "Tempo scaduto in attesa del browser. Riprova."
+err_local_missing = "La cartella locale non c’è (disco non montato?). La sincronizzazione di questa cartella è in pausa, quindi niente viene eliminato sul server."
+err_remote_missing = "La cartella sul server non c’è (spostata o eliminata?). La sincronizzazione di questa cartella è in pausa, quindi niente viene eliminato qui."
+warn_no_keyring = "Nessun portachiavi di sistema disponibile: l’accesso è salvato in {{.Path}} (leggibile solo da te)."
+
+login_waiting = "Apro il browser per approvare questo computer. Se non si apre, visita:"
+login_visit = "Per approvare questo computer, apri questo indirizzo in un browser in cui puoi accedere a KumoKeep:"
+login_open_manually = "Impossibile aprire un browser; apri tu l’indirizzo qui sopra."
+login_page_done = "Questo computer ha effettuato l’accesso. Puoi chiudere questa scheda."
+login_page_denied = "L’accesso è stato negato. Puoi chiudere questa scheda."
+login_done = "Accesso effettuato a {{.Server}} come “{{.Device}}”."
+login_next_add = "Ora scegli cosa sincronizzare: kumokeep-sync add --defaults (oppure add <cartella-locale> <cartella-server>)"
+logout_done = "Disconnesso da {{.Server}}. I file sincronizzati restano su questo computer."
+
+pair_added = "Sincronizzo {{.Local}} ↔ {{.Remote}} (id {{.ID}})"
+pair_skipped = "Saltata {{.Local}}: {{.Reason}}"
+pair_removed = "Sincronizzazione di {{.Local}} ↔ {{.Remote}} interrotta. I file restano in entrambi i posti."
+deletes_allowed = "Le eliminazioni in attesa in {{.Local}} procederanno alla prossima sincronizzazione."
+no_pairs = "Nessuna cartella è ancora sincronizzata. Aggiungine una: kumokeep-sync add --defaults"
+sync_had_errors = "alcuni elementi non sono stati sincronizzati (vedi sopra)"
+
+result_held = "In pausa: questa sincronizzazione eliminerebbe molti file. Controlla, poi esegui: kumokeep-sync allow-deletes {{.ID}}"
+result_up_to_date = "Aggiornata"
+result_summary = "{{.Up}} inviati, {{.Down}} ricevuti, {{.Moved}} spostati, {{.DelLocal}} eliminati qui, {{.DelRemote}} eliminati sul server"
+
+status_signed_out = "Accesso non effettuato."
+status_server = "Accesso effettuato a {{.Server}} come “{{.Device}}”"
+status_daemon_running = "Servizio di sincronizzazione: in esecuzione"
+status_daemon_stopped = "Servizio di sincronizzazione: non in esecuzione (avvialo con: systemctl --user enable --now kumokeep-sync)"
+status_held = "In pausa: eliminerebbe {{.Local}} file qui e {{.Remote}} sul server. Controlla, poi esegui: kumokeep-sync allow-deletes {{.ID}}"
+status_never = "Non ancora sincronizzata"
+status_synced = "Sincronizzata {{.When}}"
+
+ago_now = "proprio ora"
+
+# Plural forms (keep these tables last: TOML puts any key after a [table] inside it).
+
+[result_conflicts]
+one = "1 conflitto: entrambe le versioni conservate"
+other = "{{.Count}} conflitti: entrambe le versioni conservate"
+
+[status_conflicts]
+one = "1 conflitto da controllare (la versione locale è stata salvata come):"
+other = "{{.Count}} conflitti da controllare (le versioni locali sono state salvate come):"
+
+[ago_minutes]
+one = "1 minuto fa"
+other = "{{.Count}} minuti fa"
+
+[ago_hours]
+one = "1 ora fa"
+other = "{{.Count}} ore fa"
+
+[ago_days]
+one = "1 giorno fa"
+other = "{{.Count}} giorni fa"

@@ -1,0 +1,91 @@
+# KumoKeep sync client (kumokeep-sync), English. Keep keys and {{.Placeholders}}
+# in sync with it.toml; TestCatalogs checks it.
+
+usage = """
+Usage: kumokeep-sync <command>
+
+Setup:
+  login <server> [--name NAME] [--no-browser]
+                                 Sign in through the browser
+  logout                         Forget this computer's sign-in
+  add <local-folder> <server-folder>
+                                 Sync a folder (both ways)
+  add --defaults                 Add ~/KumoKeep, ~/Notes and ~/Pictures/KumoKeep
+  remove <pair>                  Stop syncing a folder (files are kept)
+
+Daily use:
+  status                         Folders, last sync, problems and conflicts
+  sync                           Sync once now
+  run                            Keep syncing (the systemd user service runs this)
+  allow-deletes <pair>           Let a held mass deletion go ahead
+
+A <pair> is the id shown by "status", or the local folder.
+"""
+error_prefix = "Error:"
+
+err_signed_out = "This computer is no longer signed in (it was removed on the Devices page, or not used for 30 days). Run: kumokeep-sync login <server>"
+err_not_signed_in = "Not signed in yet. Run: kumokeep-sync login <server>"
+err_daemon_running = "The sync service is running. Stop it first: systemctl --user stop kumokeep-sync"
+err_invalid_server = "That doesn't look like a server address. Example: https://cloud.example.com"
+err_insecure_server = "The server must use https (http is only allowed for localhost)."
+err_pair_overlap = "That overlaps a folder that is already synced: {{.Detail}}"
+err_pair_not_found = "No synced folder with that id or path. See: kumokeep-sync status"
+err_bad_local = "The local folder must be an existing folder."
+err_bad_remote = "The server folder must be a path like /Documents."
+err_login_denied = "The sign-in was denied in the browser."
+err_login_timeout = "Timed out waiting for the browser. Try again."
+err_local_missing = "The local folder is missing (unmounted disk?). Syncing this folder is paused, so nothing is deleted on the server."
+err_remote_missing = "The server folder is missing (moved or deleted?). Syncing this folder is paused, so nothing is deleted here."
+warn_no_keyring = "No system keyring available: the sign-in is stored in {{.Path}} (readable only by you)."
+
+login_waiting = "Opening your browser to approve this computer. If it doesn't open, visit:"
+login_visit = "To approve this computer, open this address in a browser where you can sign in to KumoKeep:"
+login_open_manually = "Couldn't open a browser; open the address above yourself."
+login_page_done = "This computer is signed in. You can close this tab."
+login_page_denied = "The sign-in was denied. You can close this tab."
+login_done = "Signed in to {{.Server}} as “{{.Device}}”."
+login_next_add = "Next, choose what to sync: kumokeep-sync add --defaults (or add <local-folder> <server-folder>)"
+logout_done = "Signed out of {{.Server}}. Synced files stay on this computer."
+
+pair_added = "Syncing {{.Local}} ↔ {{.Remote}} (id {{.ID}})"
+pair_skipped = "Skipped {{.Local}}: {{.Reason}}"
+pair_removed = "Stopped syncing {{.Local}} ↔ {{.Remote}}. The files are still in both places."
+deletes_allowed = "Held deletions in {{.Local}} will go ahead on the next sync."
+no_pairs = "No folders are synced yet. Add one: kumokeep-sync add --defaults"
+sync_had_errors = "some items couldn't be synced (see above)"
+
+result_held = "Paused: this sync would delete many files. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
+result_up_to_date = "Up to date"
+result_summary = "{{.Up}} sent, {{.Down}} received, {{.Moved}} moved, {{.DelLocal}} deleted here, {{.DelRemote}} deleted on the server"
+
+status_signed_out = "Not signed in."
+status_server = "Signed in to {{.Server}} as “{{.Device}}”"
+status_daemon_running = "Sync service: running"
+status_daemon_stopped = "Sync service: not running (start it with: systemctl --user enable --now kumokeep-sync)"
+status_held = "Paused: would delete {{.Local}} files here and {{.Remote}} on the server. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
+status_never = "Not synced yet"
+status_synced = "Synced {{.When}}"
+
+ago_now = "just now"
+
+# Plural forms (keep these tables last: TOML puts any key after a [table] inside it).
+
+[result_conflicts]
+one = "1 conflict: both versions kept"
+other = "{{.Count}} conflicts: both versions kept"
+
+[status_conflicts]
+one = "1 conflict to look at (the local version was saved as):"
+other = "{{.Count}} conflicts to look at (the local versions were saved as):"
+
+[ago_minutes]
+one = "1 minute ago"
+other = "{{.Count}} minutes ago"
+
+[ago_hours]
+one = "1 hour ago"
+other = "{{.Count}} hours ago"
+
+[ago_days]
+one = "1 day ago"
+other = "{{.Count}} days ago"

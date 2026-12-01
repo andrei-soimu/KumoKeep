@@ -3,6 +3,7 @@
 
 # Go
 /server/bin/
+/desktop/bin/
 
 # Web build embedded into the server (keep the placeholder for go:embed)
 /server/internal/web/dist/*

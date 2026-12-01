@@ -1,4 +1,4 @@
-.PHONY: all web server generate test vet vuln i18n-check dev-server dev-web clean
+.PHONY: all web server desktop generate test vet vuln i18n-check dev-server dev-web clean
 
 DIST := server/internal/web/dist
 BIN  := server/bin/kumokeep
@@ -16,12 +16,17 @@ web:
 server:
 	cd server && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/kumokeep ./cmd/kumokeep
 
+## desktop: build the kumokeep-sync client
+desktop:
+	cd desktop && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/kumokeep-sync ./cmd/kumokeep-sync
+
 ## generate: regenerate sqlc code from internal/db/{migrations,queries}
 generate:
 	cd server && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate
 
 test: i18n-check
 	cd server && go test -race ./...
+	cd desktop && go test -race ./...
 	cd web && npm run check
 
 ## i18n-check: every catalog has the same keys and placeholders as English
@@ -30,9 +35,11 @@ i18n-check:
 
 vet:
 	cd server && go vet ./...
+	cd desktop && go vet ./...
 
 vuln:
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	cd desktop && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
 ## dev-server: run the API on :8080 with a local ./data dir
 dev-server:
@@ -43,5 +50,5 @@ dev-web:
 	cd web && npm run dev
 
 clean:
-	rm -rf server/bin web/build
+	rm -rf server/bin desktop/bin web/build
 	find $(DIST) -mindepth 1 ! -name .placeholder -delete
