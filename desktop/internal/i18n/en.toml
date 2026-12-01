@@ -1,4 +1,4 @@
-# KumoKeep sync client (kumokeep-sync), English. Keep keys and {{.Placeholders}}
+# KumoKeep sync client (kumokeep-sync and kumokeep-desktop), English. Keep keys and {{.Placeholders}}
 # in sync with it.toml; TestCatalogs checks it.
 
 usage = """
@@ -18,6 +18,9 @@ Daily use:
   sync                           Sync once now
   run                            Keep syncing (the systemd user service runs this)
   allow-deletes <pair>           Let a held mass deletion go ahead
+  pause / resume                 Stop syncing for a while, and start again
+
+When the sync service runs, these commands ask it to do the work.
 
 A <pair> is the id shown by "status", or the local folder.
 """
@@ -25,7 +28,7 @@ error_prefix = "Error:"
 
 err_signed_out = "This computer is no longer signed in (it was removed on the Devices page, or not used for 30 days). Run: kumokeep-sync login <server>"
 err_not_signed_in = "Not signed in yet. Run: kumokeep-sync login <server>"
-err_daemon_running = "The sync service is running. Stop it first: systemctl --user stop kumokeep-sync"
+err_daemon_running = "Another kumokeep-sync is running (the sync service, or a sync in progress). Try again in a moment."
 err_invalid_server = "That doesn't look like a server address. Example: https://cloud.example.com"
 err_insecure_server = "The server must use https (http is only allowed for localhost)."
 err_pair_overlap = "That overlaps a folder that is already synced: {{.Detail}}"
@@ -34,6 +37,10 @@ err_bad_local = "The local folder must be an existing folder."
 err_bad_remote = "The server folder must be a path like /Documents."
 err_login_denied = "The sign-in was denied in the browser."
 err_login_timeout = "Timed out waiting for the browser. Try again."
+err_login_cancelled = "The sign-in was cancelled."
+err_already_signed_in = "Already signed in. To use another server or account, run kumokeep-sync logout first."
+err_paused = "Syncing is paused. Resume it with: kumokeep-sync resume"
+err_offline = "Can't reach the server ({{.Detail}}). Retrying every 30 seconds."
 err_local_missing = "The local folder is missing (unmounted disk?). Syncing this folder is paused, so nothing is deleted on the server."
 err_remote_missing = "The server folder is missing (moved or deleted?). Syncing this folder is paused, so nothing is deleted here."
 warn_no_keyring = "No system keyring available: the sign-in is stored in {{.Path}} (readable only by you)."
@@ -46,6 +53,8 @@ login_page_denied = "The sign-in was denied. You can close this tab."
 login_done = "Signed in to {{.Server}} as “{{.Device}}”."
 login_next_add = "Next, choose what to sync: kumokeep-sync add --defaults (or add <local-folder> <server-folder>)"
 logout_done = "Signed out of {{.Server}}. Synced files stay on this computer."
+paused_done = "Syncing is paused until you run: kumokeep-sync resume"
+resumed_done = "Syncing again."
 
 pair_added = "Syncing {{.Local}} ↔ {{.Remote}} (id {{.ID}})"
 pair_skipped = "Skipped {{.Local}}: {{.Reason}}"
@@ -54,19 +63,51 @@ deletes_allowed = "Held deletions in {{.Local}} will go ahead on the next sync."
 no_pairs = "No folders are synced yet. Add one: kumokeep-sync add --defaults"
 sync_had_errors = "some items couldn't be synced (see above)"
 
-result_held = "Paused: this sync would delete many files. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
+result_held = "On hold: this sync would delete many files. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
 result_up_to_date = "Up to date"
 result_summary = "{{.Up}} sent, {{.Down}} received, {{.Moved}} moved, {{.DelLocal}} deleted here, {{.DelRemote}} deleted on the server"
 
 status_signed_out = "Not signed in."
 status_server = "Signed in to {{.Server}} as “{{.Device}}”"
 status_daemon_running = "Sync service: running"
+status_daemon_syncing = "Sync service: syncing now"
+status_daemon_paused = "Sync service: paused (resume with: kumokeep-sync resume)"
+status_login_pending = "Waiting for the sign-in to be approved at: {{.URL}}"
 status_daemon_stopped = "Sync service: not running (start it with: systemctl --user enable --now kumokeep-sync)"
-status_held = "Paused: would delete {{.Local}} files here and {{.Remote}} on the server. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
+status_held = "On hold: would delete {{.Local}} files here and {{.Remote}} on the server. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
+status_held_local = "On hold: would delete {{.Count}} files here, because they were deleted on the server. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
+status_held_remote = "On hold: would delete {{.Count}} files on the server, because they were deleted here. Check, then run: kumokeep-sync allow-deletes {{.ID}}"
 status_never = "Not synced yet"
 status_synced = "Synced {{.When}}"
 
 ago_now = "just now"
+
+# Desktop app (kumokeep-desktop): tray menu and notifications.
+
+app_choose_folder = "Choose a folder to sync"
+tray_connecting = "Connecting to the sync service…"
+tray_service_stopped = "The sync service isn't running"
+tray_signed_out = "Not signed in"
+tray_paused = "Syncing is paused"
+tray_held = "Deletions on hold: check them"
+tray_offline = "Can't reach the server"
+tray_problems = "Some folders can't sync"
+tray_syncing = "Syncing…"
+tray_no_pairs = "No folders synced yet"
+tray_up_to_date = "Up to date"
+tray_open = "Open KumoKeep"
+tray_open_folder = "Open folder"
+tray_open_web = "Open KumoKeep on the web"
+tray_sync_now = "Sync now"
+tray_pause = "Pause syncing"
+tray_resume = "Resume syncing"
+tray_quit = "Quit (syncing continues)"
+notify_signed_out_title = "KumoKeep signed out"
+notify_signed_out_body = "This computer was removed on the Devices page, or not used for 30 days. Sign in again to keep syncing."
+notify_held_title = "Sync on hold"
+notify_held_body = "Syncing {{.Folder}} would delete {{.Count}} files. Open KumoKeep to check before anything is deleted."
+notify_conflict_title = "Both versions kept"
+notify_conflict_body = "A file was changed here and on the server. Both versions were kept: yours is “{{.File}}”."
 
 # Plural forms (keep these tables last: TOML puts any key after a [table] inside it).
 
@@ -89,3 +130,11 @@ other = "{{.Count}} hours ago"
 [ago_days]
 one = "1 day ago"
 other = "{{.Count}} days ago"
+
+[tray_conflicts]
+one = "1 conflict to look at"
+other = "{{.Count}} conflicts to look at"
+
+[notify_conflicts_body]
+one = "1 file was changed here and on the server. Your version was saved as a separate copy."
+other = "{{.Count}} files were changed here and on the server. Your versions were saved as separate copies."

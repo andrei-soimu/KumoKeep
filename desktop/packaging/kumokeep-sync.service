@@ -12,8 +12,6 @@ Type=exec
 ExecStart=%h/.local/bin/kumokeep-sync run
 Restart=on-failure
 RestartSec=10
-# Exit status 3: this computer was signed out; restarting won't help.
-RestartPreventExitStatus=3
 # Lower priority than interactive work.
 Nice=5
 IOSchedulingClass=idle

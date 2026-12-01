@@ -1,0 +1,78 @@
+/* Window layout. Colours, buttons and fields come from the web app's
+   stylesheet (web/src/app.css), imported in App.svelte. */
+
+html,
+body {
+	height: 100%;
+	user-select: none;
+	-webkit-user-select: none;
+}
+
+#app {
+	height: 100%;
+}
+
+.selectable {
+	user-select: text;
+	-webkit-user-select: text;
+}
+
+.muted {
+	color: var(--muted);
+}
+
+.card {
+	background: var(--surface);
+	border: 1px solid var(--line);
+	border-radius: var(--radius-lg);
+	padding: 20px;
+}
+
+.stack {
+	display: flex;
+	flex-direction: column;
+	gap: 16px;
+}
+
+.row {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.centered {
+	min-height: 100%;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 32px;
+}
+
+.centered > .card {
+	width: 100%;
+	max-width: 440px;
+}
+
+.notice {
+	display: flex;
+	gap: 10px;
+	align-items: flex-start;
+	padding: 10px 12px;
+	border-radius: var(--radius);
+	background: var(--raised);
+	color: var(--text-2);
+	font-size: 13px;
+}
+
+.notice.warn {
+	background: #2a2414;
+	color: #f2cf8a;
+}
+
+code {
+	font: 500 12px var(--mono);
+	background: #1a1e24;
+	border: 1px solid #2a3039;
+	border-radius: 5px;
+	padding: 2px 6px;
+}

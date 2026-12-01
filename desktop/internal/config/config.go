@@ -2,7 +2,7 @@
 //
 //	$XDG_CONFIG_HOME/kumokeep/config.json   server, device, folder pairs
 //	$XDG_STATE_HOME/kumokeep/sync.db        sync state (see internal/state)
-//	$XDG_RUNTIME_DIR/kumokeep/              lock file (and later the control socket)
+//	$XDG_RUNTIME_DIR/kumokeep/              lock file, control socket (see internal/control)
 package config
 
 import (
@@ -22,7 +22,7 @@ import (
 type Paths struct {
 	Config  string // config.json, credentials file fallback
 	State   string // sync.db
-	Runtime string // lock file
+	Runtime string // lock file, control socket
 }
 
 // DefaultPaths follows the XDG base directory spec.
@@ -52,6 +52,7 @@ func DefaultPaths() (Paths, error) {
 func (p Paths) ConfigFile() string { return filepath.Join(p.Config, "config.json") }
 func (p Paths) StateDB() string    { return filepath.Join(p.State, "sync.db") }
 func (p Paths) LockFile() string   { return filepath.Join(p.Runtime, "sync.lock") }
+func (p Paths) SocketFile() string { return filepath.Join(p.Runtime, "sync.sock") }
 
 // MkdirAll creates the directories, private to the user.
 func (p Paths) MkdirAll() error {
@@ -75,6 +76,8 @@ type Config struct {
 	DeviceID   string `json:"device_id,omitempty"`
 	DeviceName string `json:"device_name,omitempty"`
 	Pairs      []Pair `json:"pairs"`
+	// Paused: the daemon doesn't sync until resumed.
+	Paused bool `json:"paused,omitempty"`
 }
 
 // Load reads the config; a missing file is an empty config.

@@ -12,7 +12,7 @@ Bitwarden clients), in one lightweight Go binary. Design and decisions:
 | `server/` | Go backend (`kumokeep` binary) |
 | `web/` | SvelteKit web app, embedded into the binary |
 | `mobile/` | Flutter app (planned) |
-| `desktop/` | Linux sync client: `kumokeep-sync` daemon and CLI (tray app planned) |
+| `desktop/` | Linux client: `kumokeep-sync` daemon and CLI, `kumokeep-desktop` tray app |
 | `api/openapi.yaml` | API contract |
 | `deploy/` | Dockerfile, Caddyfile |
 
@@ -39,14 +39,29 @@ make web server              # → server/bin/kumokeep
 make test
 ```
 
-## Sync client (Linux)
+## Linux client
+
+Two programs: `kumokeep-sync` does the syncing as a systemd user service,
+and `kumokeep-desktop` is the tray icon and window. The tray app needs GTK 4
+and WebKitGTK 6.0 (`webkitgtk-6.0` on Arch, `libwebkitgtk-6.0-dev` to build on
+Debian/Ubuntu).
 
 ```bash
-make desktop && install -Dm755 desktop/bin/kumokeep-sync ~/.local/bin/kumokeep-sync
+make desktop
+install -Dm755 desktop/bin/kumokeep-sync ~/.local/bin/kumokeep-sync
+install -Dm755 desktop/bin/kumokeep-desktop ~/.local/bin/kumokeep-desktop
+install -Dm644 desktop/packaging/kumokeep-sync.service ~/.config/systemd/user/kumokeep-sync.service
+install -Dm644 desktop/packaging/io.kumokeep.Desktop.desktop ~/.local/share/applications/io.kumokeep.Desktop.desktop
+install -Dm644 desktop/packaging/io.kumokeep.Desktop.svg ~/.local/share/icons/hicolor/scalable/apps/io.kumokeep.Desktop.svg
+systemctl --user enable --now kumokeep-sync
+kumokeep-desktop             # sign in and choose folders in the window
+```
+
+Without a desktop, the CLI does the same:
+
+```bash
 kumokeep-sync login https://cloud.example.com   # approve in the browser
 kumokeep-sync add --defaults                     # ~/KumoKeep, ~/Notes, ~/Pictures/KumoKeep
-install -Dm644 desktop/packaging/kumokeep-sync.service ~/.config/systemd/user/kumokeep-sync.service
-systemctl --user enable --now kumokeep-sync
 kumokeep-sync status
 ```
 

@@ -111,14 +111,15 @@ KumoKeep/
 ├── mobile/                   # Flutter app
 ├── desktop/                  # Go module: github.com/andrei-soimu/KumoKeep/desktop
 │   ├── cmd/kumokeep-sync/    # sync daemon + CLI (systemd user service)
-│   ├── cmd/kumokeep-desktop/ # (planned) Wails tray + window app, talks to the daemon
+│   ├── cmd/kumokeep-desktop/ # Wails tray + window app, talks to the daemon
+│   ├── internal/control/     # control socket protocol (daemon ↔ CLI and app)
 │   ├── internal/syncengine/  # sync algorithm (mirror, scan, plan, execute)
 │   ├── internal/state/       # local state DB: server mirror, base, conflicts
 │   ├── internal/api/         # API client (hand-written, follows api/openapi.yaml)
 │   ├── internal/login/       # browser sign-in (loopback + PKCE)
-│   ├── internal/…            # config, secrets (keyring), ignore, trash, i18n
-│   ├── packaging/            # systemd user unit
-│   └── ui/                   # (planned) Svelte UI for the Wails app
+│   ├── internal/…            # config, secrets (keyring), ignore, trash, i18n, testserver
+│   ├── packaging/            # systemd user unit, .desktop file, icon
+│   └── ui/                   # Svelte UI for the app's window (reuses web/src)
 ├── deploy/                   # Dockerfile, Caddyfile, example config
 └── docs/
 ```
@@ -255,8 +256,8 @@ knows who the user is, use step 2 and offer a language switcher.
 | Component | Library | Catalogs |
 |---|---|---|
 | Web app | **Paraglide JS** (inlang) with the ICU MessageFormat plugin: compiled, type-safe message functions; only used messages end up in the bundle | `web/messages/{en,it}.json` |
-| Desktop UI (Wails) | Paraglide JS, same setup as the web app | `desktop/ui/messages/{en,it}.json` |
-| Desktop daemon (tray notifications, CLI) | **go-i18n** with catalogs embedded via `go:embed`; language from `LANG` / `LC_MESSAGES` | `desktop/internal/i18n/{en,it}.toml` |
+| Desktop window (Wails) | Paraglide JS, same setup as the web app; the language comes from the system like the tray's | `desktop/ui/messages/{en,it}.json` |
+| Desktop daemon, CLI, tray menu and notifications | **go-i18n** with catalogs embedded via `go:embed`; language from `LANGUAGE` / `LC_ALL` / `LC_MESSAGES` / `LANG` | `desktop/internal/i18n/{en,it}.toml` |
 | Server (invite and notification emails, later) | go-i18n, using the recipient's `users.locale` | `server/internal/i18n/{en,it}.toml` |
 | Mobile app | Flutter `gen-l10n` (official, ARB files) | `mobile/lib/l10n/app_{en,it}.arb` |
 | Vault | Not ours: the Bitwarden apps have their own translations, Italian included | |
@@ -490,17 +491,56 @@ Linux only for now; the engine is plain Go, so Windows and macOS can follow.
   sync continues when the window is closed, starts at login, and also works on a
   headless machine. It has a CLI for setup and status: `login <server>`,
   `logout`, `add <local> <server>` / `add --defaults`, `remove`, `status`,
-  `sync` (once), `run` (the daemon) and `allow-deletes`. A lock file makes sure
-  only one process uses the device's tokens (two refreshing at once would trip
-  reuse detection and revoke the device). The daemon exits with status 3 when
-  the device was revoked, which the unit's `RestartPreventExitStatus` honours.
-- **`kumokeep-desktop`** is a thin Wails app: tray icon with status, a window for
-  folder pairs, conflicts, activity and settings. It talks to the daemon over
-  `$XDG_RUNTIME_DIR/kumokeep/sync.sock` (permissions 0600, so only your user).
-- Tray uses StatusNotifierItem: works on KDE and most desktops; GNOME needs the
-  AppIndicator extension. The window works everywhere regardless.
-- Wails on Linux needs cgo, GTK 3 and WebKitGTK 4.1. Use Wails v3 if it is
-  stable when work starts, otherwise v2.
+  `sync` (once), `pause` / `resume`, `allow-deletes` and `run` (the daemon).
+  A lock file makes sure only one process uses the device's tokens (two
+  refreshing at once would trip reuse detection and revoke the device), so
+  while the daemon runs, the CLI asks it to do the work over the control
+  socket; without a daemon, the CLI does it itself.
+- The daemon owns the sign-in and the config. Signed out (never signed in,
+  signed out, or revoked by the server), it keeps running and waits for a
+  sign-in over the socket, so the app can sign in again without restarting
+  anything. Signing out also revokes the device on the server
+  (`DELETE /api/v1/devices/current`), so it leaves the Devices page.
+- **`kumokeep-desktop`** is a thin Wails v3 app: a tray icon whose picture and
+  menu follow the daemon (up to date, syncing, paused, needs a look, service
+  stopped; open, open folder, open on the web, sync now, pause/resume, quit),
+  and a window with Folders (pairs, held deletions, conflicts), Activity
+  (recent changes) and Settings (account, start at login). It never touches
+  tokens, the state DB or synced files; quitting it doesn't stop syncing.
+  Desktop notifications for new conflicts, held deletions, and the server
+  signing the device out. A second launch opens the existing window;
+  `--hidden` (used by the autostart entry) starts in the tray.
+- If the daemon isn't running, the window says so and offers to start it
+  (`systemctl --user enable --now kumokeep-sync`).
+- Tray uses StatusNotifierItem: works on KDE, waybar and most desktops; GNOME
+  needs the AppIndicator extension. The window works everywhere regardless.
+- Wails v3 on Linux uses GTK 4 and WebKitGTK 6.0 (cgo). `make test` and
+  `make vet` build the app with Wails' `purego` mode, so they need no GTK
+  headers; `make desktop-app` and CI build the real binary.
+
+### Control socket
+
+`internal/control`: newline-delimited JSON over
+`$XDG_RUNTIME_DIR/kumokeep/sync.sock`. The socket is created with mode 0600,
+and the daemon also checks the peer's uid (`SO_PEERCRED`).
+
+- Request `{"id":1,"method":"add_pair","params":{…}}`, reply with the same id
+  and `result` or `error` (`{"code":"pair_overlap","message":…,"detail":…}`).
+  Codes are stable and translated by the clients, like the server's API errors.
+- Methods: `status`, `subscribe`, `sync` (optionally waiting for a full pass
+  that starts after the request), `pause`, `resume`, `login`, `cancel_login`,
+  `logout`, `add_pair`, `add_defaults`, `remove_pair`, `allow_deletes`,
+  `remote_folders` (server folders from the mirror, for choosing a pair).
+- After `subscribe`, the daemon sends `{"event":"status","result":Status}` on
+  every change: right away, at the start and end of each pass, for each change
+  a pass makes (at most every 250 ms), and on sign-in and config changes.
+  One goroutine sends them all, so they arrive in order.
+- The status has the daemon's state (`idle`, `syncing`, `paused`, `offline`,
+  `signed_out`), the sign-in in progress, each pair's last sync, error, held
+  deletions and conflict copies, and the last 100 changes (activity).
+- Changes that can't overlap a pass (removing a pair, pausing, signing in or
+  out) cancel the running pass and wait for it; the next pass picks up where
+  it stopped. Pausing is saved in the config, so it survives restarts.
 
 ### Folder pairs
 
@@ -587,7 +627,7 @@ The user maps local folders to server folders. Defaults offered on first run:
 Follows the OAuth pattern for native apps (RFC 8252, loopback redirect + PKCE,
 RFC 7636). Used by the desktop app, and later the mobile app and a CLI.
 
-1. The daemon listens on a random `127.0.0.1` port and opens the browser to
+1. The daemon listens on a random `127.0.0.1` port, and the app or CLI opens the browser to
    `https://<host>/devices/authorize?device_name=…&device_kind=desktop&scope=files
    vault.backup&redirect_uri=http://127.0.0.1:<port>/callback&code_challenge=…
    &code_challenge_method=S256&state=…`.
@@ -646,8 +686,10 @@ without ever knowing the master password.
 
 ### Packaging
 
-- AUR package plus a release tarball with a systemd user unit and `.desktop`
-  file. AppImage later.
+- AUR package plus a release tarball with the systemd user unit, the
+  `io.kumokeep.Desktop.desktop` file and icon (`desktop/packaging/`). AppImage
+  later. The app id `io.kumokeep.Desktop` names the window (Wayland app id),
+  the `.desktop` file and the single-instance lock.
 - Not Flatpak for now: its sandbox can't freely access arbitrary sync folders.
 - Paths follow XDG: config in `$XDG_CONFIG_HOME/kumokeep/`, state in
   `$XDG_STATE_HOME/kumokeep/`, data in `$XDG_DATA_HOME/kumokeep/`.
@@ -713,8 +755,12 @@ Environment variables (a config file may be added later):
      ignore rules, desktop trash, mass-delete guard, inotify + event stream +
      periodic rescans, systemd user unit, English and Italian CLI. End-to-end
      tests run against the real server.
-   - *Next:* control socket and the Wails tray/window app (status, pairs,
-     conflicts, approvals, login), then the AUR package.
+   - *Done:* control socket; the daemon waits for a sign-in instead of
+     exiting; CLI through the daemon, `pause` / `resume`, sign-out revokes the
+     device. `kumokeep-desktop` (Wails v3, GTK 4): tray with status and menu,
+     window for sign-in, folders, held deletions, conflicts, activity and
+     settings, notifications, start at login, English and Italian.
+   - *Next:* the AUR package.
    Notes and photos already sync as plain folders at this point.
 4. **Notes:** Markdown index and FTS search, web editor, mobile offline sync.
 5. **Photos:** index over `Photos/`, jobs, thumbnails, timeline, albums,

@@ -1,0 +1,5 @@
+node_modules
+/src/paraglide
+# The build is embedded (embed.go); keep the placeholder for go:embed.
+/dist/*
+!/dist/.placeholder

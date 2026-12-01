@@ -40,8 +40,8 @@ jobs:
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
 
   desktop:
-    name: Desktop sync client
-    runs-on: ubuntu-latest
+    name: Desktop client
+    runs-on: ubuntu-24.04
     defaults:
       run:
         working-directory: desktop
@@ -53,10 +53,22 @@ jobs:
           cache-dependency-path: |
             desktop/go.sum
             server/go.sum
-      - run: go vet ./...
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: desktop/ui/package-lock.json
+      - name: GTK 4 and WebKitGTK 6.0 (for kumokeep-desktop)
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+      - run: npm ci && npm run check && npm run build
+        working-directory: desktop/ui
+      # Tests and vet use Wails' purego mode, like `make test`; the build
+      # below compiles the real cgo binary.
+      - run: go vet -tags purego ./...
       # End-to-end tests build and start the real server from ../server.
-      - run: go test -race ./...
-      - run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+      - run: go test -race -tags purego ./...
+      - run: go build -tags production -o bin/kumokeep-desktop ./cmd/kumokeep-desktop
+      - run: go run golang.org/x/vuln/cmd/govulncheck@latest -tags purego ./...
 
   web:
     name: Web

@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=KumoKeep
+GenericName=File sync
+GenericName[it]=Sincronizzazione file
+Comment=Sync folders with your KumoKeep server
+Comment[it]=Sincronizza le cartelle con il tuo server KumoKeep
+Exec=kumokeep-desktop
+Icon=io.kumokeep.Desktop
+Terminal=false
+Categories=Network;FileTransfer;
+Keywords=sync;cloud;files;notes;photos;
+StartupWMClass=io.kumokeep.Desktop

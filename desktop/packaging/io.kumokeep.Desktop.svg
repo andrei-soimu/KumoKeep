@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 64 64">
+<!-- KumoKeep app icon: the same mark as the web app's logo and the tray icon. -->
+<rect x="2" y="2" width="60" height="60" rx="14" fill="#7ca7ff"/>
+<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9.5z" transform="translate(8 7) scale(2)" fill="none" stroke="#0b0d10" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

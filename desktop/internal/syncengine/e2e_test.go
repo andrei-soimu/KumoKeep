@@ -4,18 +4,11 @@ package syncengine
 // in through the real browser flow, with two "devices" syncing one folder.
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
-	"net/http"
-	"net/http/cookiejar"
-	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sort"
 	"strings"
@@ -30,108 +23,10 @@ import (
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/config"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/login"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/state"
+	"github.com/andrei-soimu/KumoKeep/desktop/internal/testserver"
 )
 
-var srv struct {
-	url     string
-	dataDir string
-	browser *http.Client // signed-in browser session
-}
-
-const testPassword = "a very good password"
-
-func TestMain(m *testing.M) {
-	code, err := runWithServer(m)
-	if err != nil {
-		fmt.Fprintln(os.Stderr, "e2e setup:", err)
-		os.Exit(1)
-	}
-	os.Exit(code)
-}
-
-func runWithServer(m *testing.M) (int, error) {
-	tmp, err := os.MkdirTemp("", "kumokeep-e2e-")
-	if err != nil {
-		return 0, err
-	}
-	defer os.RemoveAll(tmp)
-	bin := filepath.Join(tmp, "kumokeep")
-	build := exec.Command("go", "build", "-o", bin, "./cmd/kumokeep")
-	build.Dir = filepath.Join("..", "..", "..", "server")
-	build.Stderr = os.Stderr
-	if err := build.Run(); err != nil {
-		return 0, fmt.Errorf("building the server: %w", err)
-	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	addr := ln.Addr().String()
-	ln.Close()
-	srv.url, srv.dataDir = "http://"+addr, filepath.Join(tmp, "data")
-	env := append(os.Environ(), "KUMOKEEP_DATA_DIR="+srv.dataDir, "KUMOKEEP_ADDR="+addr,
-		"KUMOKEEP_BASE_URL="+srv.url, "KUMOKEEP_RESCAN_INTERVAL=0")
-
-	create := exec.Command(bin, "admin", "create", "--username", "tester", "--email", "tester@example.com", "--role", "user")
-	create.Env, create.Stdin = env, strings.NewReader(testPassword+"\n"+testPassword+"\n")
-	if out, err := create.CombinedOutput(); err != nil {
-		return 0, fmt.Errorf("creating the user: %v: %s", err, out)
-	}
-	serve := exec.Command(bin, "serve")
-	serve.Env = env
-	var logs bytes.Buffer
-	serve.Stdout, serve.Stderr = &logs, &logs
-	if err := serve.Start(); err != nil {
-		return 0, err
-	}
-	defer func() {
-		serve.Process.Signal(os.Interrupt)
-		serve.Wait()
-	}()
-	for i := 0; ; i++ {
-		resp, err := http.Get(srv.url + "/api/v1/health")
-		if err == nil {
-			resp.Body.Close()
-			break
-		}
-		if i > 100 {
-			return 0, fmt.Errorf("server didn't start: %s", logs.String())
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-
-	jar, _ := cookiejar.New(nil)
-	srv.browser = &http.Client{Jar: jar}
-	resp, err := browserJSON("POST", "/api/v1/auth/login", map[string]string{"login": "tester", "password": testPassword})
-	if err != nil {
-		return 0, err
-	}
-	resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("browser login: %d", resp.StatusCode)
-	}
-	code := m.Run()
-	if code != 0 {
-		fmt.Fprintf(os.Stderr, "--- server log ---\n%s\n", lastLines(logs.String(), 40))
-	}
-	return code, nil
-}
-
-func lastLines(s string, n int) string {
-	lines := strings.Split(strings.TrimSpace(s), "\n")
-	if len(lines) > n {
-		lines = lines[len(lines)-n:]
-	}
-	return strings.Join(lines, "\n")
-}
-
-func browserJSON(method, path string, body any) (*http.Response, error) {
-	b, _ := json.Marshal(body)
-	req, _ := http.NewRequest(method, srv.url+path, bytes.NewReader(b))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("Origin", srv.url)
-	return srv.browser.Do(req)
-}
+func TestMain(m *testing.M) { testserver.Main(m) }
 
 type memTokens struct {
 	mu  sync.Mutex
@@ -162,7 +57,7 @@ func newDevice(t *testing.T, name, remote string) *device {
 	}
 	t.Cleanup(func() { db.Close() })
 	d := &device{t: t, name: name, dir: t.TempDir()}
-	cfg := &config.Config{Server: srv.url}
+	cfg := &config.Config{Server: testserver.URL}
 	d.pair, err = cfg.NewPair(d.dir, remote)
 	if err != nil {
 		t.Fatal(err)
@@ -181,32 +76,14 @@ func signedIn(t *testing.T, name string) *api.Client {
 	if c, ok := clients.Load(name); ok {
 		return c.(*api.Client)
 	}
-	c := api.New(srv.url, &memTokens{}, "kumokeep-sync-test")
+	c := api.New(testserver.URL, &memTokens{}, "kumokeep-sync-test")
 	_, err := login.Login(context.Background(), c, login.Request{
 		DeviceName: name,
 		Timeout:    10 * time.Second,
 		Open: func(approval string) {
-			u, _ := url.Parse(approval)
-			q := u.Query()
-			resp, err := browserJSON("POST", "/api/v1/devices/authorize", map[string]any{
-				"device_name": q.Get("device_name"), "device_kind": q.Get("device_kind"), "scopes": strings.Fields(q.Get("scope")),
-				"redirect_uri": q.Get("redirect_uri"), "code_challenge": q.Get("code_challenge"),
-				"code_challenge_method": q.Get("code_challenge_method"), "state": q.Get("state"), "approve": true,
-			})
-			if err != nil {
+			if err := testserver.Approve(approval, true); err != nil {
 				t.Error(err)
-				return
 			}
-			var out struct {
-				RedirectURL string `json:"redirect_url"`
-			}
-			json.NewDecoder(resp.Body).Decode(&out)
-			resp.Body.Close()
-			go func() { // the browser following the redirect
-				if r, err := http.Get(out.RedirectURL); err == nil {
-					r.Body.Close()
-				}
-			}()
 		},
 	})
 	if err != nil {
@@ -326,7 +203,7 @@ func trashCount(t *testing.T) []string {
 
 // raiseJournalFloor sets the server's journal floor, as pruning would.
 func raiseJournalFloor(floor int64) error {
-	db, err := sql.Open("sqlite", "file:"+filepath.Join(srv.dataDir, "kumokeep.db")+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", "file:"+filepath.Join(testserver.DataDir, "kumokeep.db")+"?_pragma=busy_timeout(5000)")
 	if err != nil {
 		return err
 	}

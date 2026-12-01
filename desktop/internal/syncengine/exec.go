@@ -108,6 +108,7 @@ func (x *executor) do(ctx context.Context, o *op) {
 	if err == nil {
 		x.res.count(o.kind)
 		x.e.Log.Info(o.kind.String(), "pair", x.pair.ID, "path", o.path, "from", o.from)
+		x.report(o, nil)
 		return
 	}
 	if ctx.Err() != nil {
@@ -120,6 +121,15 @@ func (x *executor) do(ctx context.Context, o *op) {
 	}
 	x.res.Errors = append(x.res.Errors, fmt.Sprintf("%s %s: %v", o.kind, o.path, err))
 	x.e.Log.Warn(o.kind.String()+" failed", "pair", x.pair.ID, "path", o.path, "err", err)
+	x.report(o, err)
+}
+
+// report tells Engine.OnOp about a change (bookkeeping ops aren't changes).
+func (x *executor) report(o *op, err error) {
+	if x.e.OnOp == nil || o.kind == opRecord || o.kind == opForget {
+		return
+	}
+	x.e.OnOp(Op{Pair: x.pair.ID, Kind: o.kind.String(), Path: o.path, From: o.from, Err: err})
 }
 
 // transient errors resolve themselves on the next pass, which sees the

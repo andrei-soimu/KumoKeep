@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/config"
+	"github.com/andrei-soimu/KumoKeep/desktop/internal/testserver"
 )
 
 func TestTwoWaySync(t *testing.T) {
@@ -129,7 +130,7 @@ func TestDeletesGoToTrash(t *testing.T) {
 	}
 
 	// The server trash holds them as two items.
-	resp, err := srv.browser.Get(srv.url + "/api/v1/trash")
+	resp, err := testserver.Browser("GET", "/api/v1/trash", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +334,7 @@ func TestRestoredFolderReappears(t *testing.T) {
 	a.settle()
 	b.settle()
 
-	resp, err := browserJSON("POST", "/api/v1/trash/"+album.ID+"/restore", nil)
+	resp, err := testserver.Browser("POST", "/api/v1/trash/"+album.ID+"/restore", nil)
 	if err != nil || resp.StatusCode != 200 {
 		t.Fatalf("restore: %v %d", err, resp.StatusCode)
 	}

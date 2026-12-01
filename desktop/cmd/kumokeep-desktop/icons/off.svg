@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<!-- KumoKeep tray icon (off). Rendered to off.png by "make desktop-icons". -->
+<rect x="2" y="2" width="60" height="60" rx="14" fill="#5c6470"/>
+<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9.5z" transform="translate(8 7) scale(2)" fill="none" stroke="#0b0d10" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+
+</svg>

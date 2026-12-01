@@ -268,6 +268,12 @@ func (c *Client) Move(ctx context.Context, id, parentID, name string, version in
 	return n, err
 }
 
+// RevokeSelf signs this device out on the server, so it leaves the
+// Devices page.
+func (c *Client) RevokeSelf(ctx context.Context) error {
+	return c.jsonCall(ctx, "DELETE", "/devices/current", nil, nil, nil)
+}
+
 // Trash moves a node to the server trash, if it is still at version.
 func (c *Client) Trash(ctx context.Context, id string, version int64) error {
 	return c.jsonCall(ctx, "DELETE", "/files/"+url.PathEscape(id), ifMatch(version), nil, nil)

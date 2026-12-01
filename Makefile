@@ -1,4 +1,4 @@
-.PHONY: all web server desktop generate test vet vuln i18n-check dev-server dev-web clean
+.PHONY: all web server desktop desktop-sync desktop-app desktop-ui desktop-icons generate test vet vuln i18n-check dev-server dev-web clean
 
 DIST := server/internal/web/dist
 BIN  := server/bin/kumokeep
@@ -16,17 +16,36 @@ web:
 server:
 	cd server && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/kumokeep ./cmd/kumokeep
 
-## desktop: build the kumokeep-sync client
-desktop:
+## desktop: build the Linux client: kumokeep-sync and kumokeep-desktop
+desktop: desktop-sync desktop-app
+
+## desktop-sync: the sync daemon and CLI (pure Go)
+desktop-sync:
 	cd desktop && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/kumokeep-sync ./cmd/kumokeep-sync
+
+## desktop-app: the tray and window app (cgo; needs GTK 4 and WebKitGTK 6.0)
+desktop-app: desktop-ui
+	cd desktop && go build -tags production -trimpath -ldflags "-s -w -X main.version=$(VERSION)" -o bin/kumokeep-desktop ./cmd/kumokeep-desktop
+
+## desktop-ui: build the app's window (desktop/ui) into its embed directory
+desktop-ui:
+	cd desktop/ui && npm ci && npm run build
+
+## desktop-icons: render the tray and app icons from their SVGs
+desktop-icons:
+	cd desktop/cmd/kumokeep-desktop/icons && for f in idle syncing paused alert off; do rsvg-convert -w 64 -h 64 $$f.svg -o $$f.png; done
+	rsvg-convert -w 256 -h 256 desktop/packaging/io.kumokeep.Desktop.svg -o desktop/cmd/kumokeep-desktop/icons/app.png
 
 ## generate: regenerate sqlc code from internal/db/{migrations,queries}
 generate:
 	cd server && go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.30.0 generate
 
+## test: all tests. The desktop module builds with Wails' purego mode here,
+## so it needs no GTK headers; desktop-app builds the real (cgo) binary.
 test: i18n-check
 	cd server && go test -race ./...
-	cd desktop && go test -race ./...
+	cd desktop && go test -race -tags purego ./...
+	cd desktop/ui && npm run check
 	cd web && npm run check
 
 ## i18n-check: every catalog has the same keys and placeholders as English
@@ -35,11 +54,11 @@ i18n-check:
 
 vet:
 	cd server && go vet ./...
-	cd desktop && go vet ./...
+	cd desktop && go vet -tags purego ./...
 
 vuln:
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
-	cd desktop && go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+	cd desktop && go run golang.org/x/vuln/cmd/govulncheck@latest -tags purego ./...
 
 ## dev-server: run the API on :8080 with a local ./data dir
 dev-server:
@@ -52,3 +71,4 @@ dev-web:
 clean:
 	rm -rf server/bin desktop/bin web/build
 	find $(DIST) -mindepth 1 ! -name .placeholder -delete
+	find desktop/ui/dist -mindepth 1 ! -name .placeholder -delete

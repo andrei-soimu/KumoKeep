@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
+<!-- KumoKeep tray icon (alert). Rendered to alert.png by "make desktop-icons". -->
+<rect x="2" y="2" width="60" height="60" rx="14" fill="#7ca7ff"/>
+<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9.5z" transform="translate(8 7) scale(2)" fill="none" stroke="#0b0d10" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+<circle cx="49" cy="49" r="14" fill="#f5b14a" stroke="#0b0d10" stroke-width="3"/><path d="M49 42v8" stroke="#0b0d10" stroke-width="3.2" stroke-linecap="round"/><circle cx="49" cy="55.5" r="2" fill="#0b0d10"/>
+</svg>

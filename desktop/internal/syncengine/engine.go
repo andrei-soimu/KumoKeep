@@ -58,6 +58,19 @@ type Engine struct {
 	Settle  time.Duration
 	Workers int              // parallel transfers per pair
 	Now     func() time.Time // for tests
+
+	// OnOp, if set, is told about every change a pass makes to either side,
+	// and every one that failed (err != nil). It must return quickly.
+	OnOp func(Op)
+}
+
+// Op is one change made by a pass, for activity lists.
+type Op struct {
+	Pair string
+	Kind string // upload, download, mkdir-remote, mkdir-local, conflict, move-remote, move-local, delete-remote, delete-local
+	Path string // relative to the pair's folders
+	From string // moves: the old path
+	Err  error
 }
 
 func (e *Engine) now() time.Time {
