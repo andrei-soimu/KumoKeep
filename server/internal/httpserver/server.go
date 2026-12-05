@@ -11,6 +11,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
 	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
 	"github.com/andrei-soimu/KumoKeep/server/internal/photos"
+	"github.com/andrei-soimu/KumoKeep/server/internal/vault"
 	"github.com/andrei-soimu/KumoKeep/server/internal/web"
 )
 
@@ -23,6 +24,7 @@ type Server struct {
 	files  *files.Service
 	notes  *notes.Service
 	photos *photos.Service
+	vault  *vault.Service
 	log    *slog.Logger
 
 	loginByIP      *rateLimiter
@@ -35,13 +37,15 @@ type Server struct {
 	shareUnlockFails *rateLimiter
 }
 
-func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, notesSvc *notes.Service, photosSvc *photos.Service, log *slog.Logger) *Server {
-	return &Server{
+func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, notesSvc *notes.Service, photosSvc *photos.Service,
+	vaultSvc *vault.Service, log *slog.Logger) *Server {
+	s := &Server{
 		cfg:            cfg,
 		auth:           authSvc,
 		files:          filesSvc,
 		notes:          notesSvc,
 		photos:         photosSvc,
+		vault:          vaultSvc,
 		log:            log,
 		loginByIP:      newRateLimiter(20, loginWindow),
 		loginByAccount: newRateLimiter(5, loginWindow),
@@ -51,6 +55,8 @@ func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, not
 		shareMissByIP:    newRateLimiter(50, loginWindow),
 		shareUnlockFails: newRateLimiter(10, loginWindow),
 	}
+	vaultSvc.ClientIP = s.clientIP
+	return s
 }
 
 // Handler returns the root handler with all routes and middleware.
@@ -102,6 +108,11 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/photos/upload-folder", s.requireScope(auth.ScopeFiles, s.handleUploadFolder))
 	api.Handle("GET /api/v1/photos/{id}", s.requireScope(auth.ScopeFiles, s.handleGetPhoto))
 	api.Handle("GET /api/v1/photos/{id}/thumbnail", s.requireScope(auth.ScopeFiles, s.handleThumbnail))
+	// The password vault, as the web app sees it (signed-in browsers only).
+	api.Handle("GET /api/v1/vault", s.requireSession(s.handleVaultStatus))
+	api.Handle("POST /api/v1/vault/registration", s.requireSession(s.handleVaultRegistration))
+	api.Handle("DELETE /api/v1/vault/devices/{id}", s.requireSession(s.handleVaultSignOutDevice))
+
 	api.Handle("GET /api/v1/albums", s.requireScope(auth.ScopeFiles, s.handleListAlbums))
 	api.Handle("POST /api/v1/albums", s.requireScope(auth.ScopeFiles, s.handleCreateAlbum))
 	api.Handle("GET /api/v1/albums/{id}", s.requireScope(auth.ScopeFiles, s.handleGetAlbum))
@@ -141,11 +152,15 @@ func (s *Server) Handler() http.Handler {
 	root.HandleFunc(davPrefix+"/", s.handleDAV)
 	root.HandleFunc(davPrefix, s.handleDAV)
 	root.Handle("/s/", noIndex(web.Handler())) // public share pages
+	root.Handle(vault.Prefix+"/", s.vault.Handler())
 	root.Handle("/", web.Handler())
 
 	// Rejects cross-origin state-changing browser requests (CSRF) using
 	// Sec-Fetch-Site / Origin. Non-browser clients send neither and pass.
 	csrf := http.NewCrossOriginProtection()
+	// The vault uses bearer tokens, never cookies, and browser extensions
+	// call it from their own origin.
+	csrf.AddInsecureBypassPattern(vault.Prefix + "/")
 
 	var h http.Handler = root
 	h = csrf.Handler(h)

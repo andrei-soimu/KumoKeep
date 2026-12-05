@@ -27,6 +27,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/locale"
 	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
 	"github.com/andrei-soimu/KumoKeep/server/internal/photos"
+	"github.com/andrei-soimu/KumoKeep/server/internal/vault"
 )
 
 var version = "dev"
@@ -77,6 +78,7 @@ type services struct {
 	notes  *notes.Service
 	jobs   *jobs.Queue
 	photos *photos.Service
+	vault  *vault.Service
 	close  func()
 }
 
@@ -101,11 +103,17 @@ func setup(ctx context.Context, newLog func(*config.Config) *slog.Logger) (*serv
 	filesSvc := files.NewService(database, cfg.DataDir, log)
 	filesSvc.MaxUploadBytes = cfg.MaxUploadBytes
 	queue := jobs.New(database, log)
+	vaultSvc, err := vault.NewService(ctx, database, cfg.BaseURL, log)
+	if err != nil {
+		database.Close()
+		return fail(err)
+	}
 	return &services{
 		cfg: cfg, log: log, auth: auth.NewService(database, log), files: filesSvc,
 		notes:  notes.NewService(database, filesSvc, log),
 		jobs:   queue,
 		photos: photos.NewService(database, filesSvc, queue, photos.FindTools(), cfg.DataDir, log),
+		vault:  vaultSvc,
 		close:  func() { database.Close() },
 	}, nil
 }
@@ -139,7 +147,7 @@ func serve() error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpserver.New(cfg, svc.auth, svc.files, svc.notes, svc.photos, log).Handler(),
+		Handler:           httpserver.New(cfg, svc.auth, svc.files, svc.notes, svc.photos, svc.vault, log).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,

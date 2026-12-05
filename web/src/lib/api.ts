@@ -216,6 +216,19 @@ export type Album = {
 	updated_at: string;
 };
 
+export type VaultStatus = {
+	enabled: boolean;
+	/** The address to enter in a Bitwarden app as the self-hosted server. */
+	server_url: string;
+	/** Until when an app may create the vault account, if allowed. */
+	registration_open: string | null;
+	email?: string;
+	created_at?: string;
+	items?: number;
+	folders?: number;
+	devices?: { id: string; name: string; type: string; created_at: string; last_seen_at: string }[];
+};
+
 export type NotesOverview = {
 	/** The Notes folder, null until the first note or notebook. */
 	folder_id: string | null;
@@ -389,6 +402,12 @@ export const api = {
 		addPhotos: (id: string, ids: string[]) => request<Album>('POST', `/albums/${enc(id)}/photos`, { ids }),
 		removePhotos: (id: string, ids: string[]) =>
 			request<Album>('POST', `/albums/${enc(id)}/photos/remove`, { ids })
+	},
+
+	vault: {
+		status: () => request<VaultStatus>('GET', '/vault'),
+		openRegistration: () => request<{ registration_open: string }>('POST', '/vault/registration'),
+		signOutDevice: (id: string) => request<void>('DELETE', `/vault/devices/${enc(id)}`)
 	},
 
 	trash: {

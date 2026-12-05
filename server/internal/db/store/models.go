@@ -237,3 +237,65 @@ type User struct {
 	Locale       string
 	JournalFloor int64
 }
+
+type VaultAccount struct {
+	UserID         string
+	Email          string
+	Name           string
+	PasswordHash   string
+	PasswordHint   string
+	Kdf            int64
+	KdfIterations  int64
+	KdfMemory      sql.NullInt64
+	KdfParallelism sql.NullInt64
+	UserKey        string
+	KeyID          sql.NullString
+	PublicKey      string
+	PrivateKey     string
+	SecurityStamp  string
+	RevisionMs     int64
+	CreatedAt      int64
+	UpdatedAt      int64
+}
+
+type VaultCipher struct {
+	ID         string
+	UserID     string
+	FolderID   sql.NullString
+	Type       int64
+	Data       string
+	Favorite   int64
+	CreatedMs  int64
+	RevisionMs int64
+	DeletedMs  sql.NullInt64
+}
+
+type VaultDevice struct {
+	ID          string
+	UserID      string
+	Identifier  string
+	Type        int64
+	Name        string
+	RefreshHash []byte
+	ExpiresAt   int64
+	CreatedAt   int64
+	LastSeenAt  int64
+}
+
+type VaultFolder struct {
+	ID         string
+	UserID     string
+	Name       string
+	CreatedMs  int64
+	RevisionMs int64
+}
+
+type VaultRegistration struct {
+	UserID    string
+	ExpiresAt int64
+}
+
+type VaultSecret struct {
+	Name  string
+	Value []byte
+}

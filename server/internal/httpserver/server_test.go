@@ -21,6 +21,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/jobs"
 	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
 	"github.com/andrei-soimu/KumoKeep/server/internal/photos"
+	"github.com/andrei-soimu/KumoKeep/server/internal/vault"
 )
 
 type testEnv struct {
@@ -52,10 +53,14 @@ func newTestEnv(t *testing.T) *testEnv {
 	srv.Start()
 	t.Cleanup(srv.Close)
 	cfg.BaseURL, _ = url.Parse(srv.URL)
+	vaultSvc, err := vault.NewService(context.Background(), database, cfg.BaseURL, log)
+	if err != nil {
+		t.Fatal(err)
+	}
 	dataDir := t.TempDir()
 	queue := jobs.New(database, log)
 	photosSvc := photos.NewService(database, filesSvc, queue, photos.FindTools(), dataDir, log)
-	srv.Config.Handler = New(cfg, authSvc, filesSvc, notes.NewService(database, filesSvc, log), photosSvc, log).Handler()
+	srv.Config.Handler = New(cfg, authSvc, filesSvc, notes.NewService(database, filesSvc, log), photosSvc, vaultSvc, log).Handler()
 
 	jar, _ := cookiejar.New(nil)
 	return &testEnv{db: database, srv: srv, client: &http.Client{Jar: jar}, auth: authSvc, jobs: queue, photos: photosSvc}

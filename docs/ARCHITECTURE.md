@@ -105,7 +105,7 @@ KumoKeep/
 │       ├── sync/             # (planned) change journal, sync API
 │       ├── notes/            # Notes: Markdown index + full-text search over Notes/
 │       ├── photos/           # Photos: index over Photos/, EXIF, thumbnails, albums
-│       ├── vault/            # (planned) Bitwarden-compatible API
+│       ├── vault/            # password vault: server for the Bitwarden client protocol
 │       └── jobs/             # SQLite-backed background job queue
 ├── web/                      # SvelteKit app
 ├── mobile/                   # Flutter app
@@ -438,6 +438,37 @@ not publish a spec for third-party servers.
   server URL in Bitwarden apps, which then call `/vault/api`, `/vault/identity`,
   `/vault/notifications` and `/vault/icons`.
 - All accounts are reported as premium (TOTP, attachments).
+- **Setting up:** on the web app's Passwords page the user allows creating
+  their vault account for an hour; then, in any Bitwarden app pointed at
+  `https://<host>/vault`, they create the account with their KumoKeep email
+  and a new master password. The apps generate all keys; registration
+  without that window, or for another email, is refused. Both registration
+  shapes the apps use are accepted (the older flat one and the current
+  `masterPasswordAuthentication`/`masterPasswordUnlock` one, after
+  `send-verification-email`, which answers with a signed token since the
+  email is already known).
+- **Signing in:** `identity/connect/token` with the password grant (the
+  master password hash; PBKDF2 ≥ 100,000 iterations or Argon2id) and the
+  refresh grant. Access tokens are HS256 JWTs (1 hour) with the claims the
+  apps read; each request also checks the device is still signed in and the
+  account's security stamp. Refresh tokens are stored hashed, kept across
+  refreshes (the apps share one between processes) and expire after 30 days
+  without use. Prelogin answers unknown emails with default KDF settings,
+  and failed sign-ins are rate limited per IP and account and take as long
+  as successful ones. The web app lists signed-in apps and signs them out.
+- **Data:** items ("ciphers") and folders are stored as the apps send them:
+  encrypted fields as JSON, with type, folder, favorite and dates kept
+  apart. An edit made from an out-of-date copy (`lastKnownRevisionDate`) is
+  refused, so the app syncs instead of overwriting. Supported: sync, items
+  (create, edit, move, favorite, trash, restore, delete, bulk operations,
+  import, purge), folders, profile, revision date, devices, known-device
+  check, config, domains (empty). Browser extensions get CORS for their
+  `chrome-extension://`-style origins, and `/vault` is exempt from the
+  cookie CSRF check (it never uses cookies).
+- Not yet: two-factor login, attachments, live notifications (apps sync on
+  their own schedule), site icons (apps show generic ones, which also keeps
+  your list of sites private), master password and KDF changes, emergency
+  access, Send, organizations and sharing.
 - **Implementation order:**
   1. `prelogin`, registration, `identity/connect/token` (password + refresh grants)
   2. `sync`, ciphers CRUD, folders
@@ -446,6 +477,8 @@ not publish a spec for third-party servers.
 - Never use the "Bitwarden" name for KumoKeep; "compatible with Bitwarden
   clients" is fine. Do not copy code from Bitwarden's server (AGPL + Bitwarden
   License); implement from client behaviour and public documentation.
+- The apps only talk to HTTPS servers, even on localhost: test behind a TLS
+  proxy (Caddy in production).
 - Risk: client updates can change the protocol. Track Vaultwarden releases and
   pin a tested client-version range in the docs.
 
@@ -851,6 +884,15 @@ Environment variables (a config file may be added later):
      albums and uploads. Docker image ships vips and ffmpeg.
    - *Later:* mobile auto-upload with deduplication (with the mobile app),
      stripping GPS from shared photos.
-6. **Vault:** Bitwarden-compatible API, in the order above.
+6. **Vault:**
+   - *Done:* steps 1 and 2 of the order above: registration gated by the
+     web app, prelogin, password and refresh sign-in, sync, items and
+     folders, imports; the Passwords page (set-up, signed-in apps). Tested
+     end to end with a client-side implementation of the key scheme, and by
+     hand with the official Bitwarden CLI 2026.11.1 (sign in, unlock,
+     folders, items, edit, trash, restore, delete, export).
+   - *Next:* check with the mobile apps and browser extension; master
+     password change; then step 3 (two-factor, attachments, notifications)
+     and step 4 (organizations).
 7. **Desktop client v2:** encrypted vault backups, restore and export.
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.
