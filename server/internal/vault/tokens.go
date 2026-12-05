@@ -126,10 +126,7 @@ type authed struct {
 	Device  device
 }
 
-type ctxKey struct{}
-
-// authenticate checks the bearer token: signature, lifetime, that the device
-// is still signed in and the security stamp unchanged.
+// authenticate checks the bearer token (see checkToken).
 func (s *Service) authenticate(next func(http.ResponseWriter, *http.Request, authed)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		token, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
@@ -137,23 +134,31 @@ func (s *Service) authenticate(next func(http.ResponseWriter, *http.Request, aut
 			s.fail(w, r, errUnauthorized)
 			return
 		}
-		c, ok := s.verify(strings.TrimSpace(token))
-		if !ok {
-			s.fail(w, r, errUnauthorized)
+		au, err := s.checkToken(r.Context(), strings.TrimSpace(token))
+		if err != nil {
+			s.fail(w, r, err)
 			return
 		}
-		a, err := s.accountByUser(r.Context(), c.Sub)
-		if err != nil || a.SecurityStamp != c.Stamp {
-			s.fail(w, r, errUnauthorized)
-			return
-		}
-		d, err := s.deviceByID(r.Context(), a.UserID, c.Device)
-		if err != nil || d.ExpiresAt < s.now().UnixMilli() {
-			s.fail(w, r, errUnauthorized)
-			return
-		}
-		next(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, c)), authed{Account: a, Device: d})
+		next(w, r, au)
 	}
+}
+
+// checkToken checks an access token: signature, lifetime, that the device
+// is still signed in and the security stamp unchanged.
+func (s *Service) checkToken(ctx context.Context, token string) (authed, error) {
+	c, ok := s.verify(token)
+	if !ok {
+		return authed{}, errUnauthorized
+	}
+	a, err := s.accountByUser(ctx, c.Sub)
+	if err != nil || a.SecurityStamp != c.Stamp {
+		return authed{}, errUnauthorized
+	}
+	d, err := s.deviceByID(ctx, a.UserID, c.Device)
+	if err != nil || d.ExpiresAt < s.now().UnixMilli() {
+		return authed{}, errUnauthorized
+	}
+	return authed{Account: a, Device: d}, nil
 }
 
 type device struct {

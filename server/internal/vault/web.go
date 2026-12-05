@@ -119,6 +119,7 @@ func (s *Service) SignOutDevice(ctx context.Context, userID, deviceID string) er
 	if n, _ := res.RowsAffected(); n == 0 {
 		return ErrDeviceNotFound
 	}
+	s.signOutApps(userID, deviceID)
 	return nil
 }
 
@@ -197,6 +198,7 @@ func (s *Service) ChangeMasterPassword(ctx context.Context, userID string, c Mas
 	if err := tx.Commit(); err != nil {
 		return err
 	}
+	s.signOutApps(a.UserID, "")
 	s.log.Info("vault: master password changed", "user", a.UserID)
 	return nil
 }

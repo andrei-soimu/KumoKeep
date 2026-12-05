@@ -283,6 +283,9 @@ func (s *Service) handleCreateCipher(w http.ResponseWriter, r *http.Request, au 
 		id, err = s.insertCipher(r.Context(), tx, au.Account.UserID, in)
 		return err
 	})
+	if err == nil {
+		s.pushCipher(au, syncCipherCreate, id)
+	}
 	s.respondCipher(w, r, au, id, err)
 }
 
@@ -350,6 +353,9 @@ func (s *Service) handleUpdateCipher(w http.ResponseWriter, r *http.Request, au 
 			WHERE id = ? AND user_id = ?`, in.Type, folderID, data, in.Favorite, s.now().UnixMilli(), id, userID)
 		return err
 	})
+	if err == nil {
+		s.pushCipher(au, syncCipherUpdate, id)
+	}
 	s.respondCipher(w, r, au, id, err)
 }
 
@@ -377,6 +383,9 @@ func (s *Service) handlePartial(w http.ResponseWriter, r *http.Request, au authe
 			folderID, req.Favorite, s.now().UnixMilli(), id, userID)
 		return mustChange(res, err)
 	})
+	if err == nil {
+		s.pushCipher(au, syncCipherUpdate, id)
+	}
 	s.respondCipher(w, r, au, id, err)
 }
 
@@ -387,6 +396,14 @@ const (
 	hardDelete               // for good
 	restore                  // out of the trash
 )
+
+// update is how the other apps hear of op.
+func (op bulkOp) update() updateType {
+	if op == hardDelete {
+		return syncLoginDelete
+	}
+	return syncCipherUpdate
+}
 
 func (s *Service) apply(ctx context.Context, tx *sql.Tx, userID, id string, op bulkOp) error {
 	now := s.now().UnixMilli()
@@ -409,6 +426,9 @@ func (s *Service) handleOne(op bulkOp) func(http.ResponseWriter, *http.Request, 
 		err := s.inTx(r.Context(), au.Account.UserID, func(tx *sql.Tx) error {
 			return s.apply(r.Context(), tx, au.Account.UserID, id, op)
 		})
+		if err == nil {
+			s.pushCipher(au, op.update(), id)
+		}
 		if op == restore {
 			s.respondCipher(w, r, au, id, err)
 			return
@@ -445,6 +465,7 @@ func (s *Service) handleBulk(op bulkOp) func(http.ResponseWriter, *http.Request,
 			s.fail(w, r, err)
 			return
 		}
+		s.pushCiphers(au, op.update(), req.IDs)
 		if op == hardDelete {
 			s.removeCipherFiles(req.IDs...)
 		}
@@ -490,7 +511,20 @@ func (s *Service) handleMove(w http.ResponseWriter, r *http.Request, au authed) 
 		s.fail(w, r, err)
 		return
 	}
+	s.pushCiphers(au, syncCipherUpdate, req.IDs)
 	writeJSON(w, http.StatusOK, map[string]any{})
+}
+
+// pushCiphers tells the other apps about a change to several items: one
+// message each while they are few, else a full sync.
+func (s *Service) pushCiphers(au authed, t updateType, ids []string) {
+	if len(ids) > 20 {
+		s.pushUser(au.Account.UserID, au.Device.Identifier, syncCiphers)
+		return
+	}
+	for _, id := range ids {
+		s.pushCipher(au, t, id)
+	}
 }
 
 // handleImport adds many items and folders at once (an app's import from
@@ -546,6 +580,7 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request, au authed
 		s.fail(w, r, err)
 		return
 	}
+	s.pushUser(userID, au.Device.Identifier, syncVault)
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
@@ -586,6 +621,7 @@ func (s *Service) handlePurge(w http.ResponseWriter, r *http.Request, au authed)
 		return
 	}
 	s.removeCipherFiles(ids...)
+	s.pushUser(au.Account.UserID, au.Device.Identifier, syncVault)
 	s.log.Info("vault: purged", "user", au.Account.UserID)
 	writeJSON(w, http.StatusOK, map[string]any{})
 }

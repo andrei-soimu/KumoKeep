@@ -88,8 +88,9 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("DELETE "+api("/folders/{id}"), a(s.handleDeleteFolder))
 	mux.HandleFunc("POST "+api("/folders/{id}/delete"), a(s.handleDeleteFolder))
 
-	// Not supported yet: live notifications (apps fall back to syncing on
-	// their own) and site icons (apps show a generic one; fetching icons
+	mux.HandleFunc("GET "+Prefix+"/notifications/hub", s.handleHub)
+
+	// Not supported: site icons (apps show a generic one; fetching icons
 	// would tell the server, and other sites, which sites you use).
 	mux.HandleFunc(Prefix+"/", func(w http.ResponseWriter, r *http.Request) { s.fail(w, r, errNotFound) })
 
@@ -434,6 +435,7 @@ func (s *Service) handleCreateFolder(w http.ResponseWriter, r *http.Request, au 
 		s.fail(w, r, err)
 		return
 	}
+	s.pushFolder(au, syncFolderCreate, f.ID)
 	writeJSON(w, http.StatusOK, f.json())
 }
 
@@ -460,6 +462,7 @@ func (s *Service) handleUpdateFolder(w http.ResponseWriter, r *http.Request, au 
 		s.fail(w, r, err)
 		return
 	}
+	s.pushFolder(au, syncFolderUpdate, id)
 	f, err := s.folder(r.Context(), au.Account.UserID, id)
 	if err != nil {
 		s.fail(w, r, err)
@@ -483,6 +486,7 @@ func (s *Service) handleDeleteFolder(w http.ResponseWriter, r *http.Request, au 
 		s.fail(w, r, err)
 		return
 	}
+	s.pushFolder(au, syncFolderDelete, r.PathValue("id"))
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 

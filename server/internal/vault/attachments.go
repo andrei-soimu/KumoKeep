@@ -372,6 +372,7 @@ func (s *Service) handleUploadAttachment(w http.ResponseWriter, r *http.Request,
 		s.fail(w, r, err)
 		return
 	}
+	s.pushCipher(au, syncCipherUpdate, cipherID)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -413,6 +414,9 @@ func (s *Service) handleLegacyAttachment(w http.ResponseWriter, r *http.Request,
 			os.Remove(dst)
 		}
 	}
+	if err == nil {
+		s.pushCipher(au, syncCipherUpdate, cipherID)
+	}
 	s.respondCipher(w, r, au, cipherID, err)
 }
 
@@ -446,6 +450,7 @@ func (s *Service) handleDeleteAttachment(w http.ResponseWriter, r *http.Request,
 	if safeID(cipherID) && safeID(id) {
 		os.Remove(s.attachmentPath(cipherID, id))
 	}
+	s.pushCipher(au, syncCipherUpdate, cipherID)
 	c, err := s.cipherByID(ctx, s.db, userID, cipherID)
 	if err != nil {
 		s.fail(w, r, err)

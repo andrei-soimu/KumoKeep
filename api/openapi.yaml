@@ -1106,6 +1106,7 @@ paths:
     delete:
       operationId: signOutVaultDevice
       summary: Sign an app out of the vault
+      description: Its tokens stop working, and its live-notifications connection is told and closed.
       tags: [vault]
       security: [{ session: [] }]
       responses:

@@ -507,10 +507,25 @@ not publish a spec for third-party servers.
   or purging the vault, removes the files; a clean-up at start and then
   daily removes records whose upload never came (after a day) and files
   without a record (such as after a user is deleted).
-- Not yet: other two-step methods (email, security keys), live
-  notifications (apps sync on their own schedule), site icons (apps
-  show generic ones, which also keeps your list of sites private), KDF
-  changes, emergency access, Send, organizations and sharing.
+- **Live notifications:** apps (browser extensions, desktop, web clients)
+  keep a WebSocket open to `/vault/notifications/hub` (token in the
+  `access_token` query parameter or the `Authorization` header) and speak
+  ASP.NET Core SignalR with its MessagePack protocol, without the negotiate
+  step. The server answers the handshake, pings every 15 s, drops a
+  connection silent for 30 s, and sends `ReceiveMessage` invocations: item
+  created, updated (also move, trash, restore, attachments) and deleted,
+  folder created, updated and deleted, a full sync after an import, a
+  purge or a bulk change of more than 20 items, and "logged out" when the
+  web app signs the app out or the master password changes (then it hangs
+  up). `ContextId` is the acting app's identifier, so it skips its own
+  change. Connections live in memory (`server/internal/vault/notifications.go`,
+  library `github.com/coder/websocket`), at most 25 per user; one that
+  falls 32 messages behind is dropped, and its app syncs when it
+  reconnects. Any origin may connect, since the token is not a cookie. The
+  apps need HTTPS for this. Mobile push (Bitwarden's relay) is not used.
+- Not yet: other two-step methods (email, security keys), site icons
+  (apps show generic ones, which also keeps your list of sites private),
+  KDF changes, emergency access, Send, organizations and sharing.
 - **Implementation order:**
   1. `prelogin`, registration, `identity/connect/token` (password + refresh grants)
   2. `sync`, ciphers CRUD, folders
@@ -942,7 +957,10 @@ Environment variables (a config file may be added later):
      scans).
    - *Done:* attachments (checked with the CLI: upload, download identical,
      delete, files gone after deleting the item).
-   - *Next:* check with the mobile apps and browser extension; then live
-     notifications (rest of step 3) and step 4 (organizations).
+   - *Done:* live notifications over the SignalR WebSocket hub (tested with
+     a MessagePack client following the apps' protocol; message shapes
+     checked against the apps' source).
+   - *Next:* check with the mobile apps and browser extension; then step 4
+     (organizations).
 7. **Desktop client v2:** encrypted vault backups, restore and export.
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.

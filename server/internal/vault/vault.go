@@ -55,6 +55,7 @@ type Service struct {
 	attachDir string // <data>/vault/attachments
 
 	jwtKey []byte
+	hub    *hub // live notifications
 
 	// ClientIP returns the client's address (set by the HTTP server, which
 	// knows whether to trust a proxy).
@@ -69,7 +70,7 @@ type Service struct {
 // kept under dataDir/vault/attachments.
 func NewService(ctx context.Context, db *sql.DB, baseURL *url.URL, dataDir string, log *slog.Logger) (*Service, error) {
 	s := &Service{
-		db: db, log: log, baseURL: baseURL, now: time.Now,
+		db: db, log: log, baseURL: baseURL, now: time.Now, hub: newHub(),
 		attachDir:      filepath.Join(dataDir, "vault", "attachments"),
 		ClientIP:       func(r *http.Request) string { return r.RemoteAddr },
 		loginByIP:      newLimiter(20, 15*time.Minute),

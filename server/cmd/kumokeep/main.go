@@ -153,8 +153,10 @@ func serve() error {
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
 	}
-	// Event streams never end on their own; close them so Shutdown can finish.
+	// Event streams and vault notifications never end on their own; close
+	// them so Shutdown can finish.
 	srv.RegisterOnShutdown(svc.files.Events.Close)
+	srv.RegisterOnShutdown(svc.vault.CloseNotifications)
 	errc := make(chan error, 1)
 	go func() {
 		log.Info("kumokeep listening", "addr", cfg.Addr, "base_url", cfg.BaseURL.String(), "version", version)
