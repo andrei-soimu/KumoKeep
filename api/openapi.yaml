@@ -5,8 +5,9 @@ info:
   description: |
     The KumoKeep JSON API used by the web and mobile apps.
 
-    The password vault is not part of this API: it is served at `/vault`
-    using the Bitwarden client protocol.
+    The password vault itself is not part of this API: it is served at
+    `/vault` using the Bitwarden client protocol. The `/vault` paths here are
+    the web app's view of it (set-up, signed-in apps, master password).
 
     Browsers authenticate with the session cookie set by `login` and
     `register`. Desktop and mobile apps sign in through the browser (see
@@ -1048,6 +1049,115 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Album" } } }
         "404": { $ref: "#/components/responses/Error" }
 
+  /vault:
+    get:
+      operationId: getVault
+      summary: The user's password vault
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The vault's status; account details only once it exists
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [enabled, server_url, registration_open]
+                properties:
+                  enabled: { type: boolean, description: The vault account exists }
+                  server_url: { type: string, description: The address to enter in the apps as the self-hosted server }
+                  registration_open: { type: [string, "null"], format: date-time, description: Until when an app may create the vault account }
+                  email: { type: string, description: The vault login, also the key derivation salt }
+                  created_at: { type: string, format: date-time }
+                  items: { type: integer }
+                  folders: { type: integer }
+                  kdf:
+                    type: object
+                    description: How the apps derive the master key
+                    properties:
+                      type: { type: integer, description: 0 PBKDF2-SHA256, 1 Argon2id }
+                      iterations: { type: integer }
+                      memory: { type: [integer, "null"], description: Argon2id, MiB }
+                      parallelism: { type: [integer, "null"] }
+                  devices:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        type: { type: string, description: The app, like "Linux CLI" or "Android" }
+                        created_at: { type: string, format: date-time }
+                        last_seen_at: { type: string, format: date-time }
+  /vault/registration:
+    post:
+      operationId: openVaultRegistration
+      summary: Allow creating the vault account in an app for the next hour
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: Allowed
+          content: { application/json: { schema: { type: object, properties: { registration_open: { type: string, format: date-time } } } } }
+  /vault/devices/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    delete:
+      operationId: signOutVaultDevice
+      summary: Sign an app out of the vault
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "204": { description: Signed out }
+        "404": { $ref: "#/components/responses/Error" }
+  /vault/unlock-key:
+    post:
+      operationId: getVaultUnlockKey
+      summary: The vault's user key, wrapped by the master key
+      description: |
+        For changing the master password in the browser. The request proves
+        the current master password with its hash (derived as the apps do);
+        the key comes back still encrypted. Failures count toward the same
+        limit as app sign-ins.
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [master_password_hash], properties: { master_password_hash: { type: string } } } } }
+      responses:
+        "200":
+          description: The wrapped user key
+          content: { application/json: { schema: { type: object, properties: { user_key: { type: string } } } } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /vault/master-password:
+    put:
+      operationId: changeVaultMasterPassword
+      summary: Change the vault's master password
+      description: |
+        The browser re-wraps the same user key with the new master key (the
+        key derivation settings stay the same), so no item is re-encrypted.
+        Every app is signed out.
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [master_password_hash, new_master_password_hash, user_key]
+              properties:
+                master_password_hash: { type: string, description: The current master password's hash }
+                new_master_password_hash: { type: string, description: 32 bytes, base64 }
+                user_key: { type: string, description: "The user key wrapped by the new master key (type 2 encrypted string)" }
+                hint: { type: string, maxLength: 200 }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
   /usage:
     get:
       operationId: getUsage
@@ -1519,6 +1629,7 @@ components:
         | `invalid_title` | 400 | `title` | |
         | `invalid_notebook` | 400 | `notebook` | |
         | `not_a_photo` | 404 | | |
+        | `wrong_master_password` | 403 | | |
         | `thumbnail_pending` | 404 | | |
         | `invalid_album_name` | 400 | `name` | `max` |
         | `too_many_albums` | 400 | | `max` |
@@ -1580,6 +1691,7 @@ components:
         - thumbnail_pending
         - invalid_album_name
         - too_many_albums
+        - wrong_master_password
 
     Error:
       type: object

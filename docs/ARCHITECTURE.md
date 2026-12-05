@@ -465,10 +465,25 @@ not publish a spec for third-party servers.
   check, config, domains (empty). Browser extensions get CORS for their
   `chrome-extension://`-style origins, and `/vault` is exempt from the
   cookie CSRF check (it never uses cookies).
+- **Account settings live on the Passwords page**, not in the apps: the
+  Bitwarden apps leave master password changes, two-factor set-up and the
+  like to Bitwarden's web vault, which KumoKeep doesn't serve.
+- **Changing the master password** happens in the browser
+  (`web/src/lib/vaultcrypto.ts`, Web Crypto only). It derives the current
+  master key, proves it with the master password hash to get the wrapped
+  user key (`POST /api/v1/vault/unlock-key`), unwraps it, wraps the same
+  key with the new master key, checks the result opens, and sends the new
+  hash and wrapped key (`PUT /api/v1/vault/master-password`). The server
+  checks the current hash again, the shapes of the new hash and key, and
+  then signs every app out (new security stamp, devices removed). Items are
+  untouched, since the user key doesn't change. Wrong passwords count
+  toward the same limit as app sign-ins. The KDF settings stay as they are;
+  Argon2id vaults can't change their password here yet (it needs a WASM
+  Argon2, and the apps only create PBKDF2 vaults).
 - Not yet: two-factor login, attachments, live notifications (apps sync on
   their own schedule), site icons (apps show generic ones, which also keeps
-  your list of sites private), master password and KDF changes, emergency
-  access, Send, organizations and sharing.
+  your list of sites private), KDF changes, emergency access, Send,
+  organizations and sharing.
 - **Implementation order:**
   1. `prelogin`, registration, `identity/connect/token` (password + refresh grants)
   2. `sync`, ciphers CRUD, folders
@@ -891,8 +906,10 @@ Environment variables (a config file may be added later):
      end to end with a client-side implementation of the key scheme, and by
      hand with the official Bitwarden CLI 2026.11.1 (sign in, unlock,
      folders, items, edit, trash, restore, delete, export).
-   - *Next:* check with the mobile apps and browser extension; master
-     password change; then step 3 (two-factor, attachments, notifications)
-     and step 4 (organizations).
+   - *Done:* master password change on the Passwords page (re-wrapped in
+     the browser; checked with the CLI: old session and password refused,
+     the new one opens the same items).
+   - *Next:* check with the mobile apps and browser extension; then step 3
+     (two-factor, attachments, notifications) and step 4 (organizations).
 7. **Desktop client v2:** encrypted vault backups, restore and export.
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.

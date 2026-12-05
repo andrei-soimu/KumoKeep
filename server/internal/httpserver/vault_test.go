@@ -292,3 +292,101 @@ func TestVaultFlow(t *testing.T) {
 		t.Fatalf("bob deletes alice's item: %d", r.StatusCode)
 	}
 }
+
+// TestVaultMasterPassword changes the master password from the web app the
+// way the browser does it, then signs in to an app with the new one.
+func TestVaultMasterPassword(t *testing.T) {
+	e := newTestEnv(t)
+	e.loginAs(t, "alice")
+	a := vaulttest.NewAccount("alice@example.com", "correct horse battery staple", vaultIterations)
+	e.do(t, "POST", "/api/v1/vault/registration", "", nil)
+	if r := e.registerVault(t, a); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	_, tok := e.vaultToken(t, login(a, a.PasswordHash))
+	access := tok["access_token"].(string)
+	_, item := e.vaultJSON(t, "POST", "/api/ciphers", map[string]any{
+		"type": 2, "name": vaulttest.EncryptString(a.UserKey, "Note"), "secureNote": map[string]any{"type": 0},
+		"notes": vaulttest.EncryptString(a.UserKey, "kept across the change"),
+	}, access)
+
+	st := decodeJSONBody[map[string]any](t, e.do(t, "GET", "/api/v1/vault", "", nil))
+	kdf := st["kdf"].(map[string]any)
+	if kdf["type"] != float64(0) || kdf["iterations"] != float64(vaultIterations) || st["email"] != "alice@example.com" {
+		t.Fatalf("status kdf: %v", st)
+	}
+
+	body := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	wrong := vaulttest.PasswordHash(vaulttest.MasterKey("nope", a.Email, vaultIterations), "nope")
+	if r := e.do(t, "POST", "/api/v1/vault/unlock-key", body(map[string]string{"master_password_hash": wrong}), nil); r.StatusCode != 403 {
+		t.Fatalf("unlock key with a wrong password: %d", r.StatusCode)
+	}
+	r := e.do(t, "POST", "/api/v1/vault/unlock-key", body(map[string]string{"master_password_hash": a.PasswordHash}), nil)
+	wrapped := decodeJSONBody[map[string]string](t, r)["user_key"]
+	userKey, err := vaulttest.Unlock(a.Password, a.Email, vaultIterations, wrapped)
+	if err != nil {
+		t.Fatalf("unwrap: %v", err)
+	}
+
+	const newPassword = "a brand new master password"
+	newMaster := vaulttest.MasterKey(newPassword, a.Email, vaultIterations)
+	change := map[string]string{
+		"master_password_hash":     a.PasswordHash,
+		"new_master_password_hash": vaulttest.PasswordHash(newMaster, newPassword),
+		"user_key":                 vaulttest.Encrypt(vaulttest.Stretch(newMaster), userKey.Bytes()),
+		"hint":                     "new hint",
+	}
+	for name, bad := range map[string]map[string]string{
+		"wrong current password": {"master_password_hash": wrong},
+		"malformed key":          {"user_key": "2.abc|def|ghi"},
+		"key too short":          {"user_key": vaulttest.Encrypt(vaulttest.Stretch(newMaster), userKey.Enc)},
+		"malformed hash":         {"new_master_password_hash": "short"},
+	} {
+		req := map[string]string{}
+		for k, v := range change {
+			req[k] = v
+		}
+		for k, v := range bad {
+			req[k] = v
+		}
+		if r := e.do(t, "PUT", "/api/v1/vault/master-password", body(req), nil); r.StatusCode < 400 {
+			t.Fatalf("%s accepted: %d", name, r.StatusCode)
+		}
+	}
+	if r := e.do(t, "PUT", "/api/v1/vault/master-password", body(change), nil); r.StatusCode != 204 {
+		t.Fatalf("change: %d %v", r.StatusCode, decodeJSONBody[map[string]any](t, r))
+	}
+
+	// Every app is signed out, and the old password no longer works.
+	if r, _ := e.vaultJSON(t, "GET", "/api/sync", nil, access); r.StatusCode != 401 {
+		t.Fatalf("old access token still works: %d", r.StatusCode)
+	}
+	if _, ref := e.vaultToken(t, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {tok["refresh_token"].(string)}}); ref["access_token"] != nil {
+		t.Fatal("old refresh token still works")
+	}
+	if r, _ := e.vaultToken(t, login(a, a.PasswordHash)); r.StatusCode != 400 {
+		t.Fatalf("old password still signs in: %d", r.StatusCode)
+	}
+	if st := decodeJSONBody[map[string]any](t, e.do(t, "GET", "/api/v1/vault", "", nil)); len(st["devices"].([]any)) != 0 {
+		t.Fatalf("devices left: %v", st["devices"])
+	}
+
+	// The new password unlocks the same user key, so the items still open.
+	_, tok = e.vaultToken(t, login(a, change["new_master_password_hash"]))
+	if tok["access_token"] == nil {
+		t.Fatalf("sign in with the new password: %v", tok)
+	}
+	got, err := vaulttest.Unlock(newPassword, a.Email, vaultIterations, tok["Key"].(string))
+	if err != nil || string(got.Bytes()) != string(a.UserKey.Bytes()) {
+		t.Fatalf("unlock with the new password: %v", err)
+	}
+	_, sync := e.vaultJSON(t, "GET", "/api/sync", nil, tok["access_token"].(string))
+	c := sync["ciphers"].([]any)[0].(map[string]any)
+	if note, err := vaulttest.DecryptString(got, c["notes"].(string)); err != nil || note != "kept across the change" || c["id"] != item["id"] {
+		t.Fatalf("item after the change: %q %v", note, err)
+	}
+	_, pre := e.vaultJSON(t, "POST", "/identity/accounts/prelogin", map[string]string{"email": a.Email}, "")
+	if pre["kdfIterations"] != float64(vaultIterations) {
+		t.Fatalf("kdf changed: %v", pre)
+	}
+}

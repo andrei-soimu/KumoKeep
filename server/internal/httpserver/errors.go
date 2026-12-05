@@ -29,6 +29,8 @@ var statusByCode = map[string]int{
 	"note_too_large":          http.StatusRequestEntityTooLarge,
 	"not_a_photo":             http.StatusNotFound,
 	"thumbnail_pending":       http.StatusNotFound,
+	"wrong_master_password":   http.StatusForbidden,
+	"rate_limited":            http.StatusTooManyRequests,
 }
 
 // fail writes the response for err: a translatable error with its status, or

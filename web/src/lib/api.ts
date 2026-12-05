@@ -1,5 +1,7 @@
 // Minimal client for the KumoKeep API (see api/openapi.yaml).
 
+import type { MasterPasswordChange, VaultKdf } from './vaultcrypto';
+
 export type Locale = 'en' | 'it';
 
 export type User = {
@@ -59,6 +61,7 @@ export type ErrorCode =
 	| 'share_expired'
 	| 'share_password_required'
 	| 'wrong_share_password'
+	| 'wrong_master_password'
 	| 'invalid_share_password'
 	| 'invalid_expiry'
 	| 'too_many_shares'
@@ -227,6 +230,8 @@ export type VaultStatus = {
 	items?: number;
 	folders?: number;
 	devices?: { id: string; name: string; type: string; created_at: string; last_seen_at: string }[];
+	/** How the apps derive keys from the master password (0 PBKDF2, 1 Argon2id). */
+	kdf?: VaultKdf;
 };
 
 export type NotesOverview = {
@@ -407,7 +412,12 @@ export const api = {
 	vault: {
 		status: () => request<VaultStatus>('GET', '/vault'),
 		openRegistration: () => request<{ registration_open: string }>('POST', '/vault/registration'),
-		signOutDevice: (id: string) => request<void>('DELETE', `/vault/devices/${enc(id)}`)
+		signOutDevice: (id: string) => request<void>('DELETE', `/vault/devices/${enc(id)}`),
+		/** The user key, wrapped by the master key, for the current master password's hash. */
+		unlockKey: (hash: string) =>
+			request<{ user_key: string }>('POST', '/vault/unlock-key', { master_password_hash: hash }),
+		changeMasterPassword: (change: MasterPasswordChange & { hint: string }) =>
+			request<void>('PUT', '/vault/master-password', change)
 	},
 
 	trash: {

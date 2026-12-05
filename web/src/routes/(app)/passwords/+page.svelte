@@ -1,5 +1,19 @@
 <script lang="ts">
-	import { api, errorMessage, formatDate, formatRelative, getLocale, Icon, m, type User, type VaultStatus } from '#lib';
+	import {
+		api,
+		errorMessage,
+		formatDate,
+		formatRelative,
+		getLocale,
+		Icon,
+		m,
+		PasswordInput,
+		prepareMasterPasswordChange,
+		UnsupportedKdfError,
+		VaultKeyError,
+		type User,
+		type VaultStatus
+	} from '#lib';
 
 	// The password vault is served to the Bitwarden apps under /vault; this
 	// page sets it up and shows which apps are signed in.
@@ -50,6 +64,62 @@
 			await load();
 		} catch (err) {
 			error = errorMessage(err);
+		}
+	}
+
+	// Changing the master password happens in the browser (see vaultcrypto):
+	// the server only gets hashes and the re-wrapped vault key.
+	const MIN_MASTER = 12;
+	const emptyForm = { current: '', next: '', confirm: '', hint: '' };
+	let changing = $state(false);
+	let mp = $state({ ...emptyForm });
+	let mpError = $state('');
+	let mpBusy = $state(false);
+
+	function closeChange() {
+		changing = false;
+		mp = { ...emptyForm };
+		mpError = '';
+	}
+
+	async function changeMaster(e: SubmitEvent) {
+		e.preventDefault();
+		if (!status?.kdf || !status.email || mpBusy) return;
+		const hint = mp.hint.trim();
+		mpError =
+			mp.next.length < MIN_MASTER
+				? m.vault_master_too_short({ min: MIN_MASTER })
+				: mp.next !== mp.confirm
+					? m.vault_master_mismatch()
+					: mp.next === mp.current
+						? m.vault_master_same()
+						: hint && hint === mp.next
+							? m.vault_master_hint_is_password()
+							: '';
+		if (mpError) return;
+		mpBusy = true;
+		notice = '';
+		try {
+			const change = await prepareMasterPasswordChange(
+				status.email,
+				status.kdf,
+				mp.current,
+				mp.next,
+				async (hash) => (await api.vault.unlockKey(hash)).user_key
+			);
+			await api.vault.changeMasterPassword({ ...change, hint });
+			closeChange();
+			notice = m.vault_master_done();
+			await load();
+		} catch (err) {
+			mpError =
+				err instanceof UnsupportedKdfError
+					? m.vault_master_unsupported()
+					: err instanceof VaultKeyError
+						? m.vault_master_key_error()
+						: errorMessage(err);
+		} finally {
+			mpBusy = false;
 		}
 	}
 
@@ -133,6 +203,48 @@
 				{/each}
 			</ul>
 		{/if}
+
+		<h2 class="section">{m.vault_master_title()}</h2>
+		<div class="card">
+			<p class="muted">{m.vault_master_intro()}</p>
+			{#if status.kdf && status.kdf.type !== 0}
+				<p class="muted">{m.vault_master_unsupported()}</p>
+			{:else if !changing}
+				<div>
+					<button type="button" class="btn" onclick={() => (changing = true)}>
+						<Icon name="lock" size={16} />{m.vault_master_change()}
+					</button>
+				</div>
+			{:else}
+				<form class="master" onsubmit={changeMaster}>
+					{#if mpError}<p class="error" role="alert">{mpError}</p>{/if}
+					<div class="field">
+						<label class="field-label" for="vault-current">{m.vault_master_current()}</label>
+						<PasswordInput id="vault-current" bind:value={mp.current} autocomplete="off" required />
+					</div>
+					<div class="field">
+						<label class="field-label" for="vault-new">{m.vault_master_new()}</label>
+						<PasswordInput id="vault-new" bind:value={mp.next} autocomplete="new-password" required />
+					</div>
+					<div class="field">
+						<label class="field-label" for="vault-confirm">{m.vault_master_confirm()}</label>
+						<PasswordInput id="vault-confirm" bind:value={mp.confirm} autocomplete="new-password" required />
+					</div>
+					<div class="field">
+						<label class="field-label" for="vault-hint">{m.vault_master_hint()}</label>
+						<input id="vault-hint" class="input" bind:value={mp.hint} maxlength="200" autocomplete="off" aria-describedby="vault-hint-help" />
+						<span class="hint" id="vault-hint-help">{m.vault_master_hint_help()}</span>
+					</div>
+					<p class="warn"><Icon name="alert" size={16} />{m.vault_master_warning()}</p>
+					<div class="actions">
+						<button type="submit" class="btn btn-primary" disabled={mpBusy}>
+							{mpBusy ? m.vault_master_working() : m.vault_master_change()}
+						</button>
+						<button type="button" class="btn btn-ghost" disabled={mpBusy} onclick={closeChange}>{m.vault_cancel()}</button>
+					</div>
+				</form>
+			{/if}
+		</div>
 	{/if}
 </section>
 
@@ -224,6 +336,16 @@
 	}
 	.warn :global(.icon) {
 		margin-top: 2px;
+	}
+	.master {
+		display: flex;
+		flex-direction: column;
+		gap: 14px;
+		max-width: 420px;
+	}
+	.actions {
+		display: flex;
+		gap: 8px;
 	}
 	.apps {
 		display: inline-flex;
