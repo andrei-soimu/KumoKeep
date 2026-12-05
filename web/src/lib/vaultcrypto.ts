@@ -127,3 +127,97 @@ export async function prepareMasterPasswordChange(
 		user_key: wrapped
 	};
 }
+
+// --- Shared vaults ---
+//
+// An organization has its own 64-byte key. Each member gets it wrapped
+// with their RSA public key (RSA-OAEP, SHA-1: "4.<base64>"), which their
+// apps unwrap with their private key. Collection names are encrypted with
+// the organization key. To make or open any of this, the page unlocks the
+// user's own keys with the master password, in memory only.
+
+/** A symmetric key (AES-256-CBC + HMAC-SHA256), opaque to callers. */
+export type VaultKey = SymmetricKey;
+
+export type UnlockedVault = {
+	/** What the server checks instead of the master password. */
+	hash: string;
+	privateKey: CryptoKey;
+};
+
+export type WrappedUserKeys = { user_key: string; public_key: string; private_key: string };
+
+const RSA = { name: 'RSA-OAEP', hash: 'SHA-1' } as const;
+
+const splitKey = (b: Uint8Array<ArrayBuffer>): SymmetricKey => {
+	if (b.length !== 64) throw new VaultKeyError('the key is not 64 bytes');
+	return { enc: b.slice(0, 32), mac: b.slice(32) };
+};
+
+/** Opens the user's private key with the master password. */
+export async function unlockVault(
+	email: string,
+	kdf: VaultKdf,
+	password: string,
+	fetchKeys: (hash: string) => Promise<WrappedUserKeys>
+): Promise<UnlockedVault> {
+	const master = await masterKey(password, email, kdf);
+	const hash = await masterPasswordHash(master, password);
+	const keys = await fetchKeys(hash);
+	const userKey = splitKey(await decrypt(await stretch(master), keys.user_key));
+	const pkcs8 = await decrypt(userKey, keys.private_key);
+	const privateKey = await subtle.importKey('pkcs8', pkcs8, RSA, false, ['decrypt']).catch(() => {
+		throw new VaultKeyError('the private key did not open');
+	});
+	return { hash, privateKey };
+}
+
+async function rsaWrap(publicKey: string, data: Uint8Array<ArrayBuffer>) {
+	const k = await subtle.importKey('spki', unb64(publicKey), RSA, false, ['encrypt']);
+	return '4.' + b64(new Uint8Array(await subtle.encrypt(RSA, k, data)));
+}
+
+/** Unwraps an organization key given to the user (types 4 and 6). */
+export async function openOrgKey(vault: UnlockedVault, wrapped: string): Promise<VaultKey> {
+	const type = wrapped.slice(0, wrapped.indexOf('.'));
+	if (type !== '4' && type !== '6') throw new VaultKeyError('not an RSA-encrypted key');
+	const ct = unb64(wrapped.slice(2).split('|')[0]);
+	try {
+		return splitKey(new Uint8Array(await subtle.decrypt(RSA, vault.privateKey, ct)));
+	} catch {
+		throw new VaultKeyError('the organization key did not open');
+	}
+}
+
+/** Wraps an organization key for a member's public key (base64 SPKI). */
+export const wrapOrgKey = (orgKey: VaultKey, publicKey: string) =>
+	rsaWrap(publicKey, concat(orgKey.enc, orgKey.mac) as Uint8Array<ArrayBuffer>);
+
+export const encryptText = (key: VaultKey, text: string) => encrypt(key, utf8(text));
+
+export async function decryptText(key: VaultKey, s: string) {
+	return new TextDecoder().decode(await decrypt(key, s));
+}
+
+/**
+ * Makes a new organization's keys: its key (wrapped for the creator), an
+ * RSA key pair (the private key wrapped by the organization key) and the
+ * first collection's encrypted name.
+ */
+export async function newOrganization(publicKey: string, collectionName: string) {
+	const orgKey = splitKey(globalThis.crypto.getRandomValues(new Uint8Array(64)));
+	const pair = await subtle.generateKey(
+		{ ...RSA, modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]) },
+		true,
+		['encrypt', 'decrypt']
+	);
+	const spki = new Uint8Array(await subtle.exportKey('spki', pair.publicKey));
+	const pkcs8 = new Uint8Array(await subtle.exportKey('pkcs8', pair.privateKey));
+	return {
+		orgKey,
+		key: await wrapOrgKey(orgKey, publicKey),
+		public_key: b64(spki),
+		private_key: await encrypt(orgKey, pkcs8),
+		collection_name: await encryptText(orgKey, collectionName)
+	};
+}

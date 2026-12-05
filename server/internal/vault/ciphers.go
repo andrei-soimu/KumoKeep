@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/json"
-	"errors"
 	"net/http"
 	"time"
 )
@@ -27,23 +26,34 @@ var storedKeys = map[string]bool{
 
 type cipher struct {
 	ID         string
+	UserID     sql.NullString // a personal item's owner
+	OrgID      sql.NullString // or a shared item's organization
 	Type       int
-	FolderID   sql.NullString
+	FolderID   sql.NullString // the viewing user's own
 	Data       map[string]json.RawMessage
-	Favorite   bool
+	Favorite   bool // the viewing user's own
 	CreatedMs  int64
 	RevisionMs int64
 	DeletedMs  sql.NullInt64
 
+	// For the viewing user, set by acl.apply.
+	Collections   []string // all the item's collections (shared items)
+	CollectionIDs []string // those the user sees
+	Edit          bool
+	ViewPassword  bool
+
 	Attachments []map[string]any // filled by the loaders (attachments.go)
 }
 
-const cipherColumns = `id, type, folder_id, data, favorite, created_ms, revision_ms, deleted_ms`
+// cipherSelect reads items with the folder and favorite of user ?1.
+const cipherSelect = `SELECT c.id, c.user_id, c.org_id, c.type, p.folder_id, c.data, COALESCE(p.favorite, 0),
+	c.created_ms, c.revision_ms, c.deleted_ms
+	FROM vault_ciphers c LEFT JOIN vault_cipher_prefs p ON p.cipher_id = c.id AND p.user_id = ?1`
 
 func scanCipher(row interface{ Scan(...any) error }) (cipher, error) {
 	var c cipher
 	var data string
-	if err := row.Scan(&c.ID, &c.Type, &c.FolderID, &data, &c.Favorite, &c.CreatedMs, &c.RevisionMs, &c.DeletedMs); err != nil {
+	if err := row.Scan(&c.ID, &c.UserID, &c.OrgID, &c.Type, &c.FolderID, &data, &c.Favorite, &c.CreatedMs, &c.RevisionMs, &c.DeletedMs); err != nil {
 		return c, err
 	}
 	if err := json.Unmarshal([]byte(data), &c.Data); err != nil {
@@ -61,14 +71,21 @@ func (c cipher) json() map[string]any {
 		}
 		return null
 	}
+	ids := c.CollectionIDs
+	if ids == nil {
+		ids = []string{}
+	}
 	out := map[string]any{
-		"object": "cipherDetails", "id": c.ID, "type": c.Type, "organizationId": nil, "collectionIds": []any{},
-		"folderId": nil, "favorite": c.Favorite, "edit": true, "viewPassword": true,
-		"permissions":  map[string]any{"delete": true, "restore": true},
+		"object": "cipherDetails", "id": c.ID, "type": c.Type, "organizationId": nil, "collectionIds": ids,
+		"folderId": nil, "favorite": c.Favorite, "edit": c.Edit, "viewPassword": c.ViewPassword,
+		"permissions":  map[string]any{"delete": c.Edit, "restore": c.Edit},
 		"creationDate": date(c.CreatedMs), "revisionDate": date(c.RevisionMs), "deletedDate": nil, "archivedDate": nil,
 		"attachments": nil, "organizationUseTotp": true, "reprompt": 0,
 		"key": get("key"), "name": get("name"), "notes": get("notes"), "fields": get("fields"),
 		"passwordHistory": get("passwordHistory"),
+	}
+	if c.OrgID.Valid {
+		out["organizationId"] = c.OrgID.String
 	}
 	if r, ok := c.Data["reprompt"]; ok && (bytes.Equal(r, []byte("0")) || bytes.Equal(r, []byte("1"))) {
 		out["reprompt"] = r
@@ -119,24 +136,60 @@ func withLegacyURI(login json.RawMessage) json.RawMessage {
 	return b
 }
 
+type querier interface {
+	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
+}
+
+// ciphers lists the items a user sees: their own, and shared ones through
+// their organizations.
 func (s *Service) ciphers(ctx context.Context, userID string) ([]cipher, error) {
-	rows, err := s.db.QueryContext(ctx, `SELECT `+cipherColumns+` FROM vault_ciphers WHERE user_id = ? ORDER BY created_ms`, userID)
+	return s.loadCiphers(ctx, s.db, userID, `WHERE c.user_id = ?1 OR c.org_id IN (SELECT org_id FROM vault_org_members
+		WHERE user_id = ?1 AND status = 2) ORDER BY c.created_ms`)
+}
+
+func (s *Service) loadCiphers(ctx context.Context, q querier, userID, where string, args ...any) ([]cipher, error) {
+	acl, err := s.loadACL(ctx, q, userID)
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-	var out []cipher
+	rows, err := q.QueryContext(ctx, cipherSelect+" "+where, append([]any{userID}, args...)...)
+	if err != nil {
+		return nil, err
+	}
+	var all []cipher
 	for rows.Next() {
 		c, err := scanCipher(rows)
 		if err != nil {
+			rows.Close()
 			return nil, err
 		}
-		out = append(out, c)
+		all = append(all, c)
 	}
+	rows.Close()
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	atts, err := s.attachments(ctx, s.db, userID, "")
+	var shared []string
+	for _, c := range all {
+		if c.OrgID.Valid {
+			shared = append(shared, c.ID)
+		}
+	}
+	colls, err := cipherCollections(ctx, q, shared)
+	if err != nil {
+		return nil, err
+	}
+	var out []cipher
+	var ids []string
+	for _, c := range all {
+		c.Collections = colls[c.ID]
+		if acl.apply(&c) {
+			out = append(out, c)
+			ids = append(ids, c.ID)
+		}
+	}
+	atts, err := s.attachments(ctx, q, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -146,37 +199,76 @@ func (s *Service) ciphers(ctx context.Context, userID string) ([]cipher, error) 
 	return out, nil
 }
 
-func (s *Service) cipherByID(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, userID, id string) (cipher, error) {
-	c, err := scanCipher(q.QueryRowContext(ctx, `SELECT `+cipherColumns+` FROM vault_ciphers WHERE id = ? AND user_id = ?`, id, userID))
-	if errors.Is(err, sql.ErrNoRows) {
-		return c, errNotFound
+// cipherCollections maps items to their collections.
+func cipherCollections(ctx context.Context, q querier, ids []string) (map[string][]string, error) {
+	out := map[string][]string{}
+	if len(ids) == 0 {
+		return out, nil
 	}
+	list, _ := json.Marshal(ids)
+	rows, err := q.QueryContext(ctx, `SELECT cipher_id, collection_id FROM vault_cipher_collections
+		WHERE cipher_id IN (SELECT value FROM json_each(?)) ORDER BY collection_id`, string(list))
 	if err != nil {
-		return c, err
+		return nil, err
 	}
-	atts, err := s.attachments(ctx, q, userID, id)
+	defer rows.Close()
+	for rows.Next() {
+		var c, coll string
+		if err := rows.Scan(&c, &coll); err != nil {
+			return nil, err
+		}
+		out[c] = append(out[c], coll)
+	}
+	return out, rows.Err()
+}
+
+// cipherByID loads an item the user can see.
+func (s *Service) cipherByID(ctx context.Context, q querier, userID, id string) (cipher, error) {
+	cs, err := s.loadCiphers(ctx, q, userID, `WHERE c.id = ?2`, id)
 	if err != nil {
-		return c, err
+		return cipher{}, err
 	}
-	s.withAttachments(&c, atts[id])
-	return c, nil
+	if len(cs) == 0 {
+		return cipher{}, errNotFound
+	}
+	return cs[0], nil
+}
+
+var errReadOnly = &apiError{status: http.StatusBadRequest, message: "You can't edit this item."}
+
+// cipherFor loads an item the user can see, and may change if edit is set.
+func (s *Service) cipherFor(ctx context.Context, q querier, userID, id string, edit bool) (cipher, error) {
+	c, err := s.cipherByID(ctx, q, userID, id)
+	if err == nil && edit && !c.Edit {
+		err = errReadOnly
+	}
+	return c, err
+}
+
+// setPrefs records a user's folder and favorite flag for an item.
+func setPrefs(ctx context.Context, tx *sql.Tx, userID, cipherID string, folderID sql.NullString, favorite bool) error {
+	_, err := tx.ExecContext(ctx, `INSERT INTO vault_cipher_prefs (cipher_id, user_id, folder_id, favorite) VALUES (?, ?, ?, ?)
+		ON CONFLICT (cipher_id, user_id) DO UPDATE SET folder_id = excluded.folder_id, favorite = excluded.favorite`,
+		cipherID, userID, folderID, favorite)
+	return err
 }
 
 // cipherInput is an item as an app sends it.
 type cipherInput struct {
-	Type       int
-	FolderID   string
-	Favorite   bool
-	LastKnown  string // lastKnownRevisionDate, for conflict checks
-	OrgID      string
-	Data       map[string]json.RawMessage
-	Collection []string
+	Type        int
+	FolderID    string
+	Favorite    bool
+	LastKnown   string // lastKnownRevisionDate, for conflict checks
+	OrgID       string
+	Data        map[string]json.RawMessage
+	Collections []string                  // with POST /ciphers/create and shares
+	Attachments map[string]attachmentKeys // attachments2: keys re-encrypted (sharing, key rotation)
 }
 
-var errOrganizations = badRequest("Sharing items with organizations isn't supported on this server yet.")
+type attachmentKeys struct {
+	FileName string `json:"fileName"`
+	Key      string `json:"key"`
+}
 
 // parseCipher picks the stored fields out of an item.
 func parseCipher(raw map[string]json.RawMessage) (cipherInput, error) {
@@ -192,9 +284,7 @@ func parseCipher(raw map[string]json.RawMessage) (cipherInput, error) {
 	json.Unmarshal(norm["favorite"], &in.Favorite)
 	json.Unmarshal(norm["lastKnownRevisionDate"], &in.LastKnown)
 	json.Unmarshal(norm["organizationId"], &in.OrgID)
-	if in.OrgID != "" {
-		return in, errOrganizations
-	}
+	json.Unmarshal(norm["attachments2"], &in.Attachments)
 	for k, v := range norm {
 		if storedKeys[k] || k == typeKeys[in.Type] {
 			in.Data[k] = v
@@ -209,24 +299,36 @@ func parseCipher(raw map[string]json.RawMessage) (cipherInput, error) {
 	return in, nil
 }
 
+// readCipher reads an item, bare or wrapped with its collections
+// ({"cipher": {...}, "collectionIds": [...]}, from POST /ciphers/create
+// and shares).
 func (s *Service) readCipher(r *http.Request) (cipherInput, error) {
 	var raw map[string]json.RawMessage
 	if err := decode(r, maxBody, &raw); err != nil {
 		return cipherInput{}, err
 	}
-	// POST /ciphers/create wraps the item: {"cipher": {...}, "collectionIds": [...]}.
-	if inner, ok := raw["cipher"]; ok {
-		var ids []string
-		json.Unmarshal(raw["collectionIds"], &ids)
-		if len(ids) > 0 {
-			return cipherInput{}, errOrganizations
-		}
-		raw = nil
-		if err := json.Unmarshal(inner, &raw); err != nil {
-			return cipherInput{}, badRequest("Invalid item.")
-		}
+	return wrappedCipher(raw)
+}
+
+func wrappedCipher(raw map[string]json.RawMessage) (cipherInput, error) {
+	inner, ok := raw["cipher"]
+	if !ok {
+		inner, ok = raw["Cipher"]
 	}
-	return parseCipher(raw)
+	if !ok {
+		return parseCipher(raw)
+	}
+	var ids []string
+	if json.Unmarshal(raw["collectionIds"], &ids) != nil || ids == nil {
+		json.Unmarshal(raw["CollectionIds"], &ids)
+	}
+	var item map[string]json.RawMessage
+	if err := json.Unmarshal(inner, &item); err != nil {
+		return cipherInput{}, badRequest("Invalid item.")
+	}
+	in, err := parseCipher(item)
+	in.Collections = ids
+	return in, err
 }
 
 func (s *Service) checkFolder(ctx context.Context, q interface {
@@ -256,6 +358,8 @@ func encodeData(d map[string]json.RawMessage) (string, error) {
 	return string(b), nil
 }
 
+// insertCipher adds an item: the user's own, or the organization's (in
+// collections the user may write to).
 func (s *Service) insertCipher(ctx context.Context, tx *sql.Tx, userID string, in cipherInput) (string, error) {
 	folderID, err := s.checkFolder(ctx, tx, userID, in.FolderID)
 	if err != nil {
@@ -266,9 +370,25 @@ func (s *Service) insertCipher(ctx context.Context, tx *sql.Tx, userID string, i
 		return "", err
 	}
 	id, now := newID(), s.now().UnixMilli()
-	_, err = tx.ExecContext(ctx, `
-		INSERT INTO vault_ciphers (id, user_id, folder_id, type, data, favorite, created_ms, revision_ms)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`, id, userID, folderID, in.Type, data, in.Favorite, now, now)
+	if in.OrgID == "" {
+		_, err = tx.ExecContext(ctx, `INSERT INTO vault_ciphers (id, user_id, type, data, created_ms, revision_ms)
+			VALUES (?, ?, ?, ?, ?, ?)`, id, userID, in.Type, data, now, now)
+	} else {
+		if err := s.checkCollections(ctx, tx, userID, in.OrgID, in.Collections); err != nil {
+			return "", err
+		}
+		_, err = tx.ExecContext(ctx, `INSERT INTO vault_ciphers (id, org_id, type, data, created_ms, revision_ms)
+			VALUES (?, ?, ?, ?, ?, ?)`, id, in.OrgID, in.Type, data, now, now)
+		if err == nil {
+			err = setCollections(ctx, tx, id, in.Collections)
+		}
+		if err == nil {
+			err = s.touchOrg(ctx, tx, in.OrgID)
+		}
+	}
+	if err == nil && (folderID.Valid || in.Favorite) {
+		err = setPrefs(ctx, tx, userID, id, folderID, in.Favorite)
+	}
 	return id, err
 }
 
@@ -279,12 +399,16 @@ func (s *Service) handleCreateCipher(w http.ResponseWriter, r *http.Request, au 
 		return
 	}
 	var id string
+	var users []string
 	err = s.inTx(r.Context(), au.Account.UserID, func(tx *sql.Tx) (err error) {
-		id, err = s.insertCipher(r.Context(), tx, au.Account.UserID, in)
+		if id, err = s.insertCipher(r.Context(), tx, au.Account.UserID, in); err != nil {
+			return err
+		}
+		users, err = s.cipherUsers(r.Context(), tx, id)
 		return err
 	})
 	if err == nil {
-		s.pushCipher(au, syncCipherCreate, id)
+		s.pushItem(au, syncCipherCreate, id, in.OrgID, users)
 	}
 	s.respondCipher(w, r, au, id, err)
 }
@@ -323,7 +447,7 @@ var errStale = badRequest("The client copy of this item is out of date. Sync the
 
 // handleUpdateCipher replaces an item, unless the app edited an older
 // version than the server has (then it must sync first, so no change is
-// lost).
+// lost). An item stays where it is: sharing moves it to an organization.
 func (s *Service) handleUpdateCipher(w http.ResponseWriter, r *http.Request, au authed) {
 	in, err := s.readCipher(r)
 	if err != nil {
@@ -331,8 +455,10 @@ func (s *Service) handleUpdateCipher(w http.ResponseWriter, r *http.Request, au 
 		return
 	}
 	id, userID := r.PathValue("id"), au.Account.UserID
+	var cur cipher
+	var users []string
 	err = s.inTx(r.Context(), userID, func(tx *sql.Tx) error {
-		cur, err := s.cipherByID(r.Context(), tx, userID, id)
+		cur, err = s.cipherFor(r.Context(), tx, userID, id, true)
 		if err != nil {
 			return err
 		}
@@ -341,25 +467,56 @@ func (s *Service) handleUpdateCipher(w http.ResponseWriter, r *http.Request, au 
 				return errStale
 			}
 		}
-		folderID, err := s.checkFolder(r.Context(), tx, userID, in.FolderID)
-		if err != nil {
+		if in.OrgID != cur.OrgID.String {
+			return badRequest("The item's organization doesn't match. Sync the app and try again.")
+		}
+		if err := s.writeCipher(r.Context(), tx, userID, cur, in); err != nil {
 			return err
 		}
-		data, err := encodeData(in.Data)
-		if err != nil {
-			return err
-		}
-		_, err = tx.ExecContext(r.Context(), `UPDATE vault_ciphers SET type = ?, folder_id = ?, data = ?, favorite = ?, revision_ms = ?
-			WHERE id = ? AND user_id = ?`, in.Type, folderID, data, in.Favorite, s.now().UnixMilli(), id, userID)
+		users, err = s.cipherUsers(r.Context(), tx, id)
 		return err
 	})
 	if err == nil {
-		s.pushCipher(au, syncCipherUpdate, id)
+		s.pushItem(au, syncCipherUpdate, id, cur.OrgID.String, users)
 	}
 	s.respondCipher(w, r, au, id, err)
 }
 
-// handlePartial changes only the folder and favorite flag.
+// writeCipher stores an edited item's fields, the user's folder and
+// favorite, and re-encrypted attachment keys.
+func (s *Service) writeCipher(ctx context.Context, tx *sql.Tx, userID string, cur cipher, in cipherInput) error {
+	folderID, err := s.checkFolder(ctx, tx, userID, in.FolderID)
+	if err != nil {
+		return err
+	}
+	data, err := encodeData(in.Data)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE vault_ciphers SET type = ?, data = ?, revision_ms = ? WHERE id = ?`,
+		in.Type, data, s.now().UnixMilli(), cur.ID); err != nil {
+		return err
+	}
+	if err := setPrefs(ctx, tx, userID, cur.ID, folderID, in.Favorite); err != nil {
+		return err
+	}
+	for aid, a := range in.Attachments {
+		if a.Key == "" || a.FileName == "" || len(a.Key) > 4096 || len(a.FileName) > 4096 {
+			return badRequest("Invalid attachment.")
+		}
+		// Unknown ids are skipped, as an app may hold a stale list.
+		if _, err := tx.ExecContext(ctx, `UPDATE vault_attachments SET key = ?, file_name = ? WHERE id = ? AND cipher_id = ?`,
+			a.Key, a.FileName, aid, cur.ID); err != nil {
+			return err
+		}
+	}
+	if cur.OrgID.Valid {
+		return s.touchOrg(ctx, tx, cur.OrgID.String)
+	}
+	return nil
+}
+
+// handlePartial changes only the user's folder and favorite flag.
 func (s *Service) handlePartial(w http.ResponseWriter, r *http.Request, au authed) {
 	var req struct {
 		FolderID *string `json:"folderId"`
@@ -371,6 +528,9 @@ func (s *Service) handlePartial(w http.ResponseWriter, r *http.Request, au authe
 	}
 	id, userID := r.PathValue("id"), au.Account.UserID
 	err := s.inTx(r.Context(), userID, func(tx *sql.Tx) error {
+		if _, err := s.cipherFor(r.Context(), tx, userID, id, false); err != nil {
+			return err
+		}
 		fid := ""
 		if req.FolderID != nil {
 			fid = *req.FolderID
@@ -379,12 +539,10 @@ func (s *Service) handlePartial(w http.ResponseWriter, r *http.Request, au authe
 		if err != nil {
 			return err
 		}
-		res, err := tx.ExecContext(r.Context(), `UPDATE vault_ciphers SET folder_id = ?, favorite = ?, revision_ms = ? WHERE id = ? AND user_id = ?`,
-			folderID, req.Favorite, s.now().UnixMilli(), id, userID)
-		return mustChange(res, err)
+		return setPrefs(r.Context(), tx, userID, id, folderID, req.Favorite)
 	})
 	if err == nil {
-		s.pushCipher(au, syncCipherUpdate, id)
+		s.pushItem(au, syncCipherUpdate, id, "", []string{userID})
 	}
 	s.respondCipher(w, r, au, id, err)
 }
@@ -405,29 +563,46 @@ func (op bulkOp) update() updateType {
 	return syncCipherUpdate
 }
 
-func (s *Service) apply(ctx context.Context, tx *sql.Tx, userID, id string, op bulkOp) error {
+// change is an item that changed and who sees it, for notifications.
+type change struct {
+	ID, OrgID string
+	Users     []string
+}
+
+func (s *Service) apply(ctx context.Context, tx *sql.Tx, userID, id string, op bulkOp) (change, error) {
+	c, err := s.cipherFor(ctx, tx, userID, id, true)
+	if err != nil {
+		return change{}, err
+	}
+	users, err := s.cipherUsers(ctx, tx, id) // before a delete takes them away
+	if err != nil {
+		return change{}, err
+	}
 	now := s.now().UnixMilli()
-	var res sql.Result
-	var err error
 	switch op {
 	case softDelete:
-		res, err = tx.ExecContext(ctx, `UPDATE vault_ciphers SET deleted_ms = ?, revision_ms = ? WHERE id = ? AND user_id = ?`, now, now, id, userID)
+		_, err = tx.ExecContext(ctx, `UPDATE vault_ciphers SET deleted_ms = ?, revision_ms = ? WHERE id = ?`, now, now, id)
 	case hardDelete:
-		res, err = tx.ExecContext(ctx, `DELETE FROM vault_ciphers WHERE id = ? AND user_id = ?`, id, userID)
+		_, err = tx.ExecContext(ctx, `DELETE FROM vault_ciphers WHERE id = ?`, id)
 	case restore:
-		res, err = tx.ExecContext(ctx, `UPDATE vault_ciphers SET deleted_ms = NULL, revision_ms = ? WHERE id = ? AND user_id = ?`, now, id, userID)
+		_, err = tx.ExecContext(ctx, `UPDATE vault_ciphers SET deleted_ms = NULL, revision_ms = ? WHERE id = ?`, now, id)
 	}
-	return mustChange(res, err)
+	if err == nil && c.OrgID.Valid {
+		err = s.touchOrg(ctx, tx, c.OrgID.String)
+	}
+	return change{ID: id, OrgID: c.OrgID.String, Users: users}, err
 }
 
 func (s *Service) handleOne(op bulkOp) func(http.ResponseWriter, *http.Request, authed) {
 	return func(w http.ResponseWriter, r *http.Request, au authed) {
 		id := r.PathValue("id")
-		err := s.inTx(r.Context(), au.Account.UserID, func(tx *sql.Tx) error {
-			return s.apply(r.Context(), tx, au.Account.UserID, id, op)
+		var ch change
+		err := s.inTx(r.Context(), au.Account.UserID, func(tx *sql.Tx) (err error) {
+			ch, err = s.apply(r.Context(), tx, au.Account.UserID, id, op)
+			return err
 		})
 		if err == nil {
-			s.pushCipher(au, op.update(), id)
+			s.pushItem(au, op.update(), id, ch.OrgID, ch.Users)
 		}
 		if op == restore {
 			s.respondCipher(w, r, au, id, err)
@@ -453,11 +628,14 @@ func (s *Service) handleBulk(op bulkOp) func(http.ResponseWriter, *http.Request,
 			s.fail(w, r, err)
 			return
 		}
+		var changes []change
 		err := s.inTx(r.Context(), au.Account.UserID, func(tx *sql.Tx) error {
 			for _, id := range req.IDs {
-				if err := s.apply(r.Context(), tx, au.Account.UserID, id, op); err != nil {
+				ch, err := s.apply(r.Context(), tx, au.Account.UserID, id, op)
+				if err != nil {
 					return err
 				}
+				changes = append(changes, ch)
 			}
 			return nil
 		})
@@ -465,7 +643,7 @@ func (s *Service) handleBulk(op bulkOp) func(http.ResponseWriter, *http.Request,
 			s.fail(w, r, err)
 			return
 		}
-		s.pushCiphers(au, op.update(), req.IDs)
+		s.pushChanges(au, op.update(), changes)
 		if op == hardDelete {
 			s.removeCipherFiles(req.IDs...)
 		}
@@ -483,6 +661,7 @@ func (s *Service) handleBulk(op bulkOp) func(http.ResponseWriter, *http.Request,
 	}
 }
 
+// handleMove puts items in one of the user's folders (or none).
 func (s *Service) handleMove(w http.ResponseWriter, r *http.Request, au authed) {
 	var req struct {
 		IDs      []string `json:"ids"`
@@ -493,17 +672,21 @@ func (s *Service) handleMove(w http.ResponseWriter, r *http.Request, au authed) 
 		return
 	}
 	userID := au.Account.UserID
+	var changes []change
 	err := s.inTx(r.Context(), userID, func(tx *sql.Tx) error {
 		folderID, err := s.checkFolder(r.Context(), tx, userID, req.FolderID)
 		if err != nil {
 			return err
 		}
 		for _, id := range req.IDs {
-			res, err := tx.ExecContext(r.Context(), `UPDATE vault_ciphers SET folder_id = ?, revision_ms = ? WHERE id = ? AND user_id = ?`,
-				folderID, s.now().UnixMilli(), id, userID)
-			if err := mustChange(res, err); err != nil {
+			c, err := s.cipherFor(r.Context(), tx, userID, id, false)
+			if err != nil {
 				return err
 			}
+			if err := setPrefs(r.Context(), tx, userID, id, folderID, c.Favorite); err != nil {
+				return err
+			}
+			changes = append(changes, change{ID: id, Users: []string{userID}})
 		}
 		return nil
 	})
@@ -511,19 +694,27 @@ func (s *Service) handleMove(w http.ResponseWriter, r *http.Request, au authed) 
 		s.fail(w, r, err)
 		return
 	}
-	s.pushCiphers(au, syncCipherUpdate, req.IDs)
+	s.pushChanges(au, syncCipherUpdate, changes)
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
 
-// pushCiphers tells the other apps about a change to several items: one
-// message each while they are few, else a full sync.
-func (s *Service) pushCiphers(au authed, t updateType, ids []string) {
-	if len(ids) > 20 {
-		s.pushUser(au.Account.UserID, au.Device.Identifier, syncCiphers)
+// pushChanges tells the apps about a change to several items: one message
+// each while they are few, else a full sync.
+func (s *Service) pushChanges(au authed, t updateType, changes []change) {
+	if len(changes) > 20 {
+		seen := map[string]bool{}
+		for _, ch := range changes {
+			for _, u := range ch.Users {
+				if !seen[u] {
+					seen[u] = true
+					s.pushUser(u, au.Device.Identifier, syncCiphers)
+				}
+			}
+		}
 		return
 	}
-	for _, id := range ids {
-		s.pushCipher(au, t, id)
+	for _, ch := range changes {
+		s.pushItem(au, t, ch.ID, ch.OrgID, ch.Users)
 	}
 }
 
@@ -569,6 +760,9 @@ func (s *Service) handleImport(w http.ResponseWriter, r *http.Request, au authed
 			if err != nil {
 				return err
 			}
+			if in.OrgID != "" {
+				return badRequest("Import into a shared vault isn't supported. Import to your own vault, then share the items.")
+			}
 			in.FolderID = folderOf[i]
 			if _, err := s.insertCipher(r.Context(), tx, userID, in); err != nil {
 				return err
@@ -592,6 +786,10 @@ func (s *Service) handlePurge(w http.ResponseWriter, r *http.Request, au authed)
 	}
 	if err := decode(r, maxBody, &req); err != nil {
 		s.fail(w, r, err)
+		return
+	}
+	if r.URL.Query().Get("organizationId") != "" {
+		s.fail(w, r, badRequest("Emptying a shared vault isn't supported."))
 		return
 	}
 	if err := s.checkPassword(au.Account, req.Hash); err != nil {

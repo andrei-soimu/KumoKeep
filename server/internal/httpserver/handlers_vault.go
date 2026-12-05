@@ -74,12 +74,14 @@ func (s *Server) handleVaultUnlockKey(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	key, err := s.vault.UnlockKey(r.Context(), currentUser(r), req.Hash)
+	keys, err := s.vault.UnlockKeys(r.Context(), currentUser(r), req.Hash)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"user_key": key})
+	writeJSON(w, http.StatusOK, map[string]string{
+		"user_key": keys.UserKey, "public_key": keys.PublicKey, "private_key": keys.PrivateKey,
+	})
 }
 
 func (s *Server) handleVaultMasterPassword(w http.ResponseWriter, r *http.Request) {

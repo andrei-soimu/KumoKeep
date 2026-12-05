@@ -45,8 +45,8 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("GET "+api("/devices"), a(s.handleDevices))
 	mux.HandleFunc("PUT "+api("/devices/identifier/{id}/token"), a(s.handleOK))
 	mux.HandleFunc("PUT "+api("/devices/identifier/{id}/clear-token"), a(s.handleOK))
-	for _, p := range []string{"/sends", "/collections", "/emergency-access/trusted", "/emergency-access/granted",
-		"/auth-requests", "/two-factor", "/organizations"} {
+	for _, p := range []string{"/sends", "/emergency-access/trusted", "/emergency-access/granted",
+		"/auth-requests", "/two-factor"} {
 		mux.HandleFunc("GET "+api(p), a(s.handleEmptyList))
 	}
 
@@ -57,6 +57,21 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("DELETE "+api("/ciphers/{id}/attachment/{aid}"), a(s.handleDeleteAttachment))
 	mux.HandleFunc("POST "+api("/ciphers/{id}/attachment/{aid}/delete"), a(s.handleDeleteAttachment))
 	mux.HandleFunc("GET "+Prefix+"/attachments/{cid}/{aid}", s.handleDownload)
+
+	mux.HandleFunc("GET "+api("/collections"), a(s.handleCollections))
+	mux.HandleFunc("GET "+api("/organizations/{id}"), a(s.handleOrg))
+	mux.HandleFunc("GET "+api("/organizations/{id}/keys"), a(s.handleOrgKeys))
+	mux.HandleFunc("POST "+api("/organizations/{id}/leave"), a(s.handleLeave))
+	mux.HandleFunc("PUT "+api("/ciphers/share"), a(s.handleShareMany))
+	mux.HandleFunc("POST "+api("/ciphers/share"), a(s.handleShareMany))
+	mux.HandleFunc("PUT "+api("/ciphers/{id}/share"), a(s.handleShare))
+	mux.HandleFunc("POST "+api("/ciphers/{id}/share"), a(s.handleShare))
+	for _, p := range []string{"collections", "shared-folders"} {
+		mux.HandleFunc("PUT "+api("/ciphers/{id}/"+p), a(s.handleCipherCollections(false)))
+		mux.HandleFunc("POST "+api("/ciphers/{id}/"+p), a(s.handleCipherCollections(false)))
+		mux.HandleFunc("PUT "+api("/ciphers/{id}/"+p+"_v2"), a(s.handleCipherCollections(true)))
+		mux.HandleFunc("POST "+api("/ciphers/{id}/"+p+"_v2"), a(s.handleCipherCollections(true)))
+	}
 
 	mux.HandleFunc("GET "+api("/ciphers"), a(s.handleListCiphers))
 	mux.HandleFunc("POST "+api("/ciphers"), a(s.handleCreateCipher))
@@ -145,19 +160,31 @@ func (s *Service) handleConfig(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func (s *Service) profileJSON(a *account) map[string]any {
+func (s *Service) profileJSON(a *account, orgs []any) map[string]any {
+	if orgs == nil {
+		orgs = []any{}
+	}
 	return map[string]any{
 		"_status": 0, "id": a.UserID, "name": a.Name, "email": a.Email, "emailVerified": true,
 		"premium": true, "premiumFromOrganization": false, "masterPasswordHint": nil, "culture": "en-US",
 		"twoFactorEnabled": a.TwoFactor, "key": a.UserKey, "privateKey": a.PrivateKey, "accountKeys": accountKeys(a),
-		"securityStamp": a.SecurityStamp, "organizations": []any{}, "organizationsNew": []any{},
+		"securityStamp": a.SecurityStamp, "organizations": orgs, "organizationsNew": orgs, // newer apps read this one first
 		"providers": []any{}, "providerOrganizations": []any{}, "forcePasswordReset": false, "avatarColor": nil,
 		"usesKeyConnector": false, "creationDate": date(a.CreatedAt), "object": "profile",
 	}
 }
 
+func (s *Service) writeProfile(w http.ResponseWriter, r *http.Request, a *account) {
+	orgs, err := s.profileOrgs(r.Context(), a.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, s.profileJSON(a, orgs))
+}
+
 func (s *Service) handleProfile(w http.ResponseWriter, r *http.Request, au authed) {
-	writeJSON(w, http.StatusOK, s.profileJSON(au.Account))
+	s.writeProfile(w, r, au.Account)
 }
 
 func (s *Service) handleUpdateProfile(w http.ResponseWriter, r *http.Request, au authed) {
@@ -179,7 +206,7 @@ func (s *Service) handleUpdateProfile(w http.ResponseWriter, r *http.Request, au
 		return
 	}
 	au.Account.Name = name
-	writeJSON(w, http.StatusOK, s.profileJSON(au.Account))
+	s.writeProfile(w, r, au.Account)
 }
 
 func (s *Service) handleRevisionDate(w http.ResponseWriter, r *http.Request, au authed) {
@@ -303,6 +330,16 @@ func (s *Service) handleSync(w http.ResponseWriter, r *http.Request, au authed) 
 		s.fail(w, r, err)
 		return
 	}
+	orgs, err := s.profileOrgs(ctx, a.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	collections, err := s.collectionsFor(ctx, a.UserID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	var folderJSON, cipherJSON []any
 	for _, f := range folders {
 		folderJSON = append(folderJSON, f.json())
@@ -334,7 +371,7 @@ func (s *Service) handleSync(w http.ResponseWriter, r *http.Request, au authed) 
 		decryption["userKeyId"] = a.KeyID.String
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"profile": s.profileJSON(a), "folders": folderJSON, "collections": []any{}, "policies": []any{},
+		"profile": s.profileJSON(a, orgs), "folders": folderJSON, "collections": collections, "policies": []any{},
 		"policiesNew": []any{}, "ciphers": cipherJSON, "domains": dom, "sends": []any{},
 		"userDecryption": decryption,
 		"object":         "sync",
@@ -475,7 +512,8 @@ func (s *Service) handleUpdateFolder(w http.ResponseWriter, r *http.Request, au 
 func (s *Service) handleDeleteFolder(w http.ResponseWriter, r *http.Request, au authed) {
 	err := s.inTx(r.Context(), au.Account.UserID, func(tx *sql.Tx) error {
 		now := s.now().UnixMilli()
-		if _, err := tx.ExecContext(r.Context(), `UPDATE vault_ciphers SET revision_ms = ? WHERE folder_id = ? AND user_id = ?`,
+		if _, err := tx.ExecContext(r.Context(), `UPDATE vault_ciphers SET revision_ms = ? WHERE id IN
+			(SELECT cipher_id FROM vault_cipher_prefs WHERE folder_id = ? AND user_id = ?)`,
 			now, r.PathValue("id"), au.Account.UserID); err != nil {
 			return err
 		}

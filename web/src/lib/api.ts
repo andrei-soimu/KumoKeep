@@ -62,6 +62,10 @@ export type ErrorCode =
 	| 'share_password_required'
 	| 'wrong_share_password'
 	| 'wrong_master_password'
+	| 'vault_forbidden'
+	| 'vault_last_owner'
+	| 'vault_member_exists'
+	| 'vault_no_account'
 	| 'wrong_two_factor_code'
 	| 'two_factor_setup_expired'
 	| 'invalid_share_password'
@@ -238,6 +242,33 @@ export type VaultStatus = {
 	two_factor?: boolean;
 	/** Space attachments take, counted in the storage quota. */
 	attachment_bytes?: number;
+};
+
+/** 0 owner, 1 admin, 2 user. */
+export type VaultOrgRole = 0 | 1 | 2;
+
+export type VaultCollectionGrant = { id: string; read_only: boolean; hide_passwords: boolean };
+
+export type VaultOrg = {
+	id: string;
+	name: string;
+	role: VaultOrgRole;
+	/** 0 invited, 2 member. */
+	status: 0 | 2;
+	/** The organization key, wrapped with the user's public key. */
+	key: string;
+	/** Collections the user sees; names are encrypted with the organization key. */
+	collections: { id: string; name: string; items: number }[];
+	/** For owners and admins. */
+	members: {
+		id: string;
+		user_id: string;
+		name: string;
+		email: string;
+		role: VaultOrgRole;
+		status: 0 | 2;
+		collections: VaultCollectionGrant[];
+	}[];
 };
 
 export type VaultTwoFactorSetup = {
@@ -429,16 +460,43 @@ export const api = {
 		status: () => request<VaultStatus>('GET', '/vault'),
 		openRegistration: () => request<{ registration_open: string }>('POST', '/vault/registration'),
 		signOutDevice: (id: string) => request<void>('DELETE', `/vault/devices/${enc(id)}`),
-		/** The user key, wrapped by the master key, for the current master password's hash. */
+		/** The user key (wrapped by the master key) and key pair, for the current master password's hash. */
 		unlockKey: (hash: string) =>
-			request<{ user_key: string }>('POST', '/vault/unlock-key', { master_password_hash: hash }),
+			request<{ user_key: string; public_key: string; private_key: string }>('POST', '/vault/unlock-key', {
+				master_password_hash: hash
+			}),
 		changeMasterPassword: (change: MasterPasswordChange & { hint: string }) =>
 			request<void>('PUT', '/vault/master-password', change),
 		twoFactorSetup: (hash: string) =>
 			request<VaultTwoFactorSetup>('POST', '/vault/two-factor/setup', { master_password_hash: hash }),
 		enableTwoFactor: (code: string) => request<{ recovery_code: string }>('POST', '/vault/two-factor', { code }),
 		disableTwoFactor: (hash: string) =>
-			request<void>('POST', '/vault/two-factor/disable', { master_password_hash: hash })
+			request<void>('POST', '/vault/two-factor/disable', { master_password_hash: hash }),
+		orgs: () => request<{ orgs: VaultOrg[] }>('GET', '/vault/orgs'),
+		createOrg: (org: { name: string; key: string; public_key: string; private_key: string; collection_name: string }) =>
+			request<{ id: string }>('POST', '/vault/orgs', org),
+		renameOrg: (id: string, name: string) => request<void>('PATCH', `/vault/orgs/${enc(id)}`, { name }),
+		deleteOrg: (id: string, hash: string) =>
+			request<void>('DELETE', `/vault/orgs/${enc(id)}`, { master_password_hash: hash }),
+		acceptOrg: (id: string) => request<void>('POST', `/vault/orgs/${enc(id)}/accept`),
+		leaveOrg: (id: string) => request<void>('POST', `/vault/orgs/${enc(id)}/leave`),
+		findMember: (id: string, email: string) =>
+			request<{ user_id: string; name: string; email: string; public_key: string }>(
+				'GET',
+				`/vault/orgs/${enc(id)}/candidate?email=${enc(email)}`
+			),
+		addMember: (id: string, m: { user_id: string; role: VaultOrgRole; key: string; collections: VaultCollectionGrant[] }) =>
+			request<{ id: string }>('POST', `/vault/orgs/${enc(id)}/members`, m),
+		updateMember: (id: string, member: string, m: { role: VaultOrgRole; collections: VaultCollectionGrant[] }) =>
+			request<void>('PUT', `/vault/orgs/${enc(id)}/members/${enc(member)}`, m),
+		removeMember: (id: string, member: string) =>
+			request<void>('DELETE', `/vault/orgs/${enc(id)}/members/${enc(member)}`),
+		createCollection: (id: string, name: string) =>
+			request<{ id: string }>('POST', `/vault/orgs/${enc(id)}/collections`, { name }),
+		renameCollection: (id: string, coll: string, name: string) =>
+			request<void>('PATCH', `/vault/orgs/${enc(id)}/collections/${enc(coll)}`, { name }),
+		deleteCollection: (id: string, coll: string) =>
+			request<void>('DELETE', `/vault/orgs/${enc(id)}/collections/${enc(coll)}`)
 	},
 
 	trash: {

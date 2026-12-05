@@ -145,17 +145,6 @@ func (s *Service) checkMasterPassword(ctx context.Context, userID, hash string) 
 	return a, nil
 }
 
-// UnlockKey returns the user key, wrapped by the master key, once the
-// browser proves it knows the master password. The browser unwraps it
-// itself; the server never sees the key.
-func (s *Service) UnlockKey(ctx context.Context, userID, hash string) (string, error) {
-	a, err := s.checkMasterPassword(ctx, userID, hash)
-	if err != nil {
-		return "", err
-	}
-	return a.UserKey, nil
-}
-
 // MasterPasswordChange is a new master password, prepared in the browser:
 // its hash and the same user key wrapped by the new master key. The KDF
 // settings stay as they are.

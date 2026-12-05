@@ -194,3 +194,53 @@ func TOTP(secret string, step int64) string {
 	off := h[len(h)-1] & 0x0f
 	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(h[off:off+4])&0x7fffffff)%1_000_000)
 }
+
+// RSAWrap encrypts data for a public key (base64 SPKI) the way the apps
+// share keys: RSA-OAEP with SHA-1, as "4.<base64>".
+func RSAWrap(publicKey string, data []byte) string {
+	der, err := base64.StdEncoding.DecodeString(publicKey)
+	if err != nil {
+		panic(err)
+	}
+	k, err := x509.ParsePKIXPublicKey(der)
+	if err != nil {
+		panic(err)
+	}
+	ct, err := rsa.EncryptOAEP(sha1.New(), rand.Reader, k.(*rsa.PublicKey), data, nil)
+	if err != nil {
+		panic(err)
+	}
+	return "4." + base64.StdEncoding.EncodeToString(ct)
+}
+
+// RSAUnwrap reverses RSAWrap with a private key.
+func RSAUnwrap(priv *rsa.PrivateKey, s string) ([]byte, error) {
+	b64, ok := strings.CutPrefix(s, "4.")
+	if !ok {
+		return nil, errors.New("not an RSA-OAEP encrypted string")
+	}
+	ct, err := base64.StdEncoding.DecodeString(b64)
+	if err != nil {
+		return nil, err
+	}
+	return rsa.DecryptOAEP(sha1.New(), nil, priv, ct, nil)
+}
+
+// Org is what the creator's browser makes for a new organization.
+type Org struct {
+	Key        Key    // the organization key
+	PublicKey  string // base64 SPKI
+	PrivateKey string // PKCS#8, encrypted with the organization key
+}
+
+// NewOrg generates an organization's keys.
+func NewOrg() Org {
+	priv, err := rsa.GenerateKey(rand.Reader, 2048)
+	if err != nil {
+		panic(err)
+	}
+	pub, _ := x509.MarshalPKIXPublicKey(&priv.PublicKey)
+	der, _ := x509.MarshalPKCS8PrivateKey(priv)
+	k := NewKey()
+	return Org{Key: k, PublicKey: base64.StdEncoding.EncodeToString(pub), PrivateKey: Encrypt(k, der)}
+}

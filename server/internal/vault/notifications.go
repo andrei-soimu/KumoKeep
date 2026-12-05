@@ -31,6 +31,7 @@ const (
 	syncFolderDelete updateType = 3
 	syncCiphers      updateType = 4
 	syncVault        updateType = 5
+	syncOrgKeys      updateType = 6
 	syncFolderCreate updateType = 7
 	syncFolderUpdate updateType = 8
 	syncSettings     updateType = 10
@@ -259,13 +260,6 @@ func (s *Service) serveHub(ws *websocket.Conn, c *hubConn) {
 
 // What the vault tells the apps. ContextId is the acting app's identifier,
 // so it skips its own change; RevisionDate is now, so the others fetch.
-
-func (s *Service) pushCipher(au authed, t updateType, id string) {
-	s.push(au.Account.UserID, au.Device.Identifier, t, mp{
-		{"Id", id}, {"UserId", au.Account.UserID}, {"OrganizationId", nil}, {"CollectionIds", nil},
-		{"RevisionDate", s.now()},
-	})
-}
 
 func (s *Service) pushFolder(au authed, t updateType, id string) {
 	s.push(au.Account.UserID, au.Device.Identifier, t, mp{{"Id", id}, {"UserId", au.Account.UserID}, {"RevisionDate", s.now()}})

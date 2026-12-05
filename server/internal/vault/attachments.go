@@ -75,23 +75,21 @@ func (s *Service) attachmentPath(cipherID, id string) string {
 	return filepath.Join(s.attachDir, cipherID, id)
 }
 
-// attachments returns a user's uploaded attachments by item (all items, or
-// one if cipherID is set).
+// attachments returns the uploaded attachments of the given items.
 func (s *Service) attachments(ctx context.Context, q interface {
 	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
-}, userID, cipherID string) (map[string][]attachment, error) {
-	query := `SELECT id, cipher_id, file_name, key, size FROM vault_attachments WHERE user_id = ? AND uploaded = 1`
-	args := []any{userID}
-	if cipherID != "" {
-		query += ` AND cipher_id = ?`
-		args = append(args, cipherID)
+}, cipherIDs []string) (map[string][]attachment, error) {
+	out := map[string][]attachment{}
+	if len(cipherIDs) == 0 {
+		return out, nil
 	}
-	rows, err := q.QueryContext(ctx, query+` ORDER BY created_ms`, args...)
+	ids, _ := json.Marshal(cipherIDs)
+	rows, err := q.QueryContext(ctx, `SELECT id, cipher_id, file_name, key, size FROM vault_attachments
+		WHERE uploaded = 1 AND cipher_id IN (SELECT value FROM json_each(?)) ORDER BY created_ms`, string(ids))
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
-	out := map[string][]attachment{}
 	for rows.Next() {
 		var a attachment
 		if err := rows.Scan(&a.ID, &a.CipherID, &a.FileName, &a.Key, &a.Size); err != nil {
@@ -103,10 +101,12 @@ func (s *Service) attachments(ctx context.Context, q interface {
 	return out, rows.Err()
 }
 
-func (s *Service) attachmentByID(ctx context.Context, userID, cipherID, id string) (attachment, error) {
+// attachmentByID loads an attachment of an item the caller has checked
+// access to.
+func (s *Service) attachmentByID(ctx context.Context, cipherID, id string) (attachment, error) {
 	a := attachment{ID: id, CipherID: cipherID}
 	err := s.db.QueryRowContext(ctx, `SELECT file_name, key, size, uploaded FROM vault_attachments
-		WHERE id = ? AND cipher_id = ? AND user_id = ?`, id, cipherID, userID).Scan(&a.FileName, &a.Key, &a.Size, &a.Uploaded)
+		WHERE id = ? AND cipher_id = ?`, id, cipherID).Scan(&a.FileName, &a.Key, &a.Size, &a.Uploaded)
 	if errors.Is(err, sql.ErrNoRows) {
 		return a, errNotFound
 	}
@@ -188,11 +188,29 @@ func (s *Service) checkSpace(ctx context.Context, userID string, delta int64) er
 	return nil
 }
 
-// bumpCipher marks an item changed (its attachments did), so apps sync it.
-func (s *Service) bumpCipher(ctx context.Context, tx *sql.Tx, userID, cipherID string) error {
-	res, err := tx.ExecContext(ctx, `UPDATE vault_ciphers SET revision_ms = ? WHERE id = ? AND user_id = ?`,
-		s.now().UnixMilli(), cipherID, userID)
-	return mustChange(res, err)
+// bumpCipher marks an item changed (its attachments did), so apps sync
+// it, after checking the user may edit it. It returns the item.
+func (s *Service) bumpCipher(ctx context.Context, tx *sql.Tx, userID, cipherID string) (cipher, error) {
+	c, err := s.cipherFor(ctx, tx, userID, cipherID, true)
+	if err != nil {
+		return c, err
+	}
+	if _, err := tx.ExecContext(ctx, `UPDATE vault_ciphers SET revision_ms = ? WHERE id = ?`, s.now().UnixMilli(), cipherID); err != nil {
+		return c, err
+	}
+	if c.OrgID.Valid {
+		err = s.touchOrg(ctx, tx, c.OrgID.String)
+	}
+	return c, err
+}
+
+// pushAttachment tells everyone who sees the item that its attachments changed.
+func (s *Service) pushAttachment(ctx context.Context, au authed, c cipher) {
+	users, err := s.cipherUsers(ctx, s.db, c.ID)
+	if err != nil {
+		return
+	}
+	s.pushItem(au, syncCipherUpdate, c.ID, c.OrgID.String, users)
 }
 
 // handleCreateAttachment records an attachment before its upload (v2).
@@ -223,7 +241,7 @@ func (s *Service) handleCreateAttachment(w http.ResponseWriter, r *http.Request,
 	}
 	id := newAttachmentID()
 	err = s.inTx(ctx, userID, func(tx *sql.Tx) error {
-		if err := s.bumpCipher(ctx, tx, userID, cipherID); err != nil {
+		if _, err := s.bumpCipher(ctx, tx, userID, cipherID); err != nil {
 			return err
 		}
 		_, err := tx.ExecContext(ctx, `INSERT INTO vault_attachments (id, cipher_id, user_id, file_name, key, size, created_ms)
@@ -333,7 +351,11 @@ func (s *Service) store(u *upload, cipherID, id string) (string, error) {
 func (s *Service) handleUploadAttachment(w http.ResponseWriter, r *http.Request, au authed) {
 	userID, cipherID, id := au.Account.UserID, r.PathValue("id"), r.PathValue("aid")
 	ctx := r.Context()
-	a, err := s.attachmentByID(ctx, userID, cipherID, id)
+	_, err := s.cipherFor(ctx, s.db, userID, cipherID, true)
+	var a attachment
+	if err == nil {
+		a, err = s.attachmentByID(ctx, cipherID, id)
+	}
 	if err == nil && a.Uploaded {
 		err = badRequest("This attachment was already uploaded.")
 	}
@@ -355,10 +377,11 @@ func (s *Service) handleUploadAttachment(w http.ResponseWriter, r *http.Request,
 		s.fail(w, r, err)
 		return
 	}
+	var c cipher
 	dst, err := s.store(u, cipherID, id)
 	if err == nil {
-		err = s.inTx(ctx, userID, func(tx *sql.Tx) error {
-			if err := s.bumpCipher(ctx, tx, userID, cipherID); err != nil {
+		err = s.inTx(ctx, userID, func(tx *sql.Tx) (err error) {
+			if c, err = s.bumpCipher(ctx, tx, userID, cipherID); err != nil {
 				return err
 			}
 			res, err := tx.ExecContext(ctx, `UPDATE vault_attachments SET uploaded = 1, size = ? WHERE id = ? AND uploaded = 0`, u.size, id)
@@ -372,7 +395,7 @@ func (s *Service) handleUploadAttachment(w http.ResponseWriter, r *http.Request,
 		s.fail(w, r, err)
 		return
 	}
-	s.pushCipher(au, syncCipherUpdate, cipherID)
+	s.pushAttachment(ctx, au, c)
 	w.WriteHeader(http.StatusOK)
 }
 
@@ -381,7 +404,7 @@ func (s *Service) handleUploadAttachment(w http.ResponseWriter, r *http.Request,
 func (s *Service) handleLegacyAttachment(w http.ResponseWriter, r *http.Request, au authed) {
 	userID, cipherID := au.Account.UserID, r.PathValue("id")
 	ctx := r.Context()
-	if _, err := s.cipherByID(ctx, s.db, userID, cipherID); err != nil {
+	if _, err := s.cipherFor(ctx, s.db, userID, cipherID, true); err != nil {
 		s.fail(w, r, err)
 		return
 	}
@@ -400,13 +423,14 @@ func (s *Service) handleLegacyAttachment(w http.ResponseWriter, r *http.Request,
 		return
 	}
 	id := newAttachmentID()
+	var c cipher
 	dst, err := s.store(u, cipherID, id)
 	if err == nil {
-		err = s.inTx(ctx, userID, func(tx *sql.Tx) error {
-			if err := s.bumpCipher(ctx, tx, userID, cipherID); err != nil {
+		err = s.inTx(ctx, userID, func(tx *sql.Tx) (err error) {
+			if c, err = s.bumpCipher(ctx, tx, userID, cipherID); err != nil {
 				return err
 			}
-			_, err := tx.ExecContext(ctx, `INSERT INTO vault_attachments (id, cipher_id, user_id, file_name, key, size, uploaded, created_ms)
+			_, err = tx.ExecContext(ctx, `INSERT INTO vault_attachments (id, cipher_id, user_id, file_name, key, size, uploaded, created_ms)
 				VALUES (?, ?, ?, ?, ?, ?, 1, ?)`, id, cipherID, userID, u.fileName, u.key, u.size, s.now().UnixMilli())
 			return err
 		})
@@ -415,14 +439,18 @@ func (s *Service) handleLegacyAttachment(w http.ResponseWriter, r *http.Request,
 		}
 	}
 	if err == nil {
-		s.pushCipher(au, syncCipherUpdate, cipherID)
+		s.pushAttachment(ctx, au, c)
 	}
 	s.respondCipher(w, r, au, cipherID, err)
 }
 
 // handleGetAttachment gives an app a signed download link.
 func (s *Service) handleGetAttachment(w http.ResponseWriter, r *http.Request, au authed) {
-	a, err := s.attachmentByID(r.Context(), au.Account.UserID, r.PathValue("id"), r.PathValue("aid"))
+	_, err := s.cipherByID(r.Context(), s.db, au.Account.UserID, r.PathValue("id"))
+	var a attachment
+	if err == nil {
+		a, err = s.attachmentByID(r.Context(), r.PathValue("id"), r.PathValue("aid"))
+	}
 	if err == nil && !a.Uploaded {
 		err = errNotFound
 	}
@@ -436,12 +464,13 @@ func (s *Service) handleGetAttachment(w http.ResponseWriter, r *http.Request, au
 func (s *Service) handleDeleteAttachment(w http.ResponseWriter, r *http.Request, au authed) {
 	userID, cipherID, id := au.Account.UserID, r.PathValue("id"), r.PathValue("aid")
 	ctx := r.Context()
-	err := s.inTx(ctx, userID, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, `DELETE FROM vault_attachments WHERE id = ? AND cipher_id = ? AND user_id = ?`, id, cipherID, userID)
-		if err := mustChange(res, err); err != nil {
+	var c cipher
+	err := s.inTx(ctx, userID, func(tx *sql.Tx) (err error) {
+		if c, err = s.bumpCipher(ctx, tx, userID, cipherID); err != nil {
 			return err
 		}
-		return s.bumpCipher(ctx, tx, userID, cipherID)
+		res, err := tx.ExecContext(ctx, `DELETE FROM vault_attachments WHERE id = ? AND cipher_id = ?`, id, cipherID)
+		return mustChange(res, err)
 	})
 	if err != nil {
 		s.fail(w, r, err)
@@ -450,8 +479,8 @@ func (s *Service) handleDeleteAttachment(w http.ResponseWriter, r *http.Request,
 	if safeID(cipherID) && safeID(id) {
 		os.Remove(s.attachmentPath(cipherID, id))
 	}
-	s.pushCipher(au, syncCipherUpdate, cipherID)
-	c, err := s.cipherByID(ctx, s.db, userID, cipherID)
+	s.pushAttachment(ctx, au, c)
+	c, err = s.cipherByID(ctx, s.db, userID, cipherID)
 	if err != nil {
 		s.fail(w, r, err)
 		return

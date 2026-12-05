@@ -15,6 +15,7 @@
 		type User,
 		type VaultStatus
 	} from '#lib';
+	import SharedVaults from './SharedVaults.svelte';
 	import TwoFactor from './TwoFactor.svelte';
 
 	// The password vault is served to the Bitwarden apps under /vault; this
@@ -214,6 +215,8 @@
 				load();
 			}}
 		/>
+
+		<SharedVaults {status} />
 
 		<h2 class="section">{m.vault_master_title()}</h2>
 		<div class="card">

@@ -970,7 +970,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 100 } } }
+            schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 50 } } }
       responses:
         "201":
           description: The album
@@ -999,7 +999,7 @@ paths:
             schema:
               type: object
               properties:
-                name: { type: string, maxLength: 100 }
+                name: { type: string, maxLength: 50 }
                 cover_id: { type: string, description: "A photo in the album; '' to go back to the newest." }
       responses:
         "200":
@@ -1115,9 +1115,10 @@ paths:
   /vault/unlock-key:
     post:
       operationId: getVaultUnlockKey
-      summary: The vault's user key, wrapped by the master key
+      summary: The vault's keys, still wrapped
       description: |
-        For changing the master password in the browser. The request proves
+        For changing the master password and managing shared vaults in the
+        browser. The request proves
         the current master password with its hash (derived as the apps do);
         the key comes back still encrypted. Failures count toward the same
         limit as app sign-ins.
@@ -1128,8 +1129,15 @@ paths:
         content: { application/json: { schema: { type: object, required: [master_password_hash], properties: { master_password_hash: { type: string } } } } }
       responses:
         "200":
-          description: The wrapped user key
-          content: { application/json: { schema: { type: object, properties: { user_key: { type: string } } } } }
+          description: The wrapped keys
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_key: { type: string, description: The user key, wrapped by the master key }
+                  public_key: { type: string, description: "The account's RSA public key (base64 DER)" }
+                  private_key: { type: string, description: Its private key, wrapped by the user key }
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
@@ -1223,6 +1231,265 @@ paths:
         "204": { description: Off }
         "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
+
+  /vault/orgs:
+    get:
+      operationId: listVaultOrgs
+      summary: The shared vaults the user belongs to or is invited to
+      description: |
+        Shared vaults are "organizations" in the Bitwarden apps. Keys and
+        collection names are encrypted; the browser opens them after
+        unlocking (`unlock-key`). Members and collections are listed for
+        owners and admins; others see their own collections only.
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The shared vaults
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  orgs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, format: uuid }
+                        name: { type: string }
+                        role: { type: integer, description: 0 owner, 1 admin, 2 user }
+                        status: { type: integer, description: 0 invited, 2 accepted }
+                        key: { type: string, description: "The vault key, wrapped with the user's public key" }
+                        collections:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: { type: string, format: uuid }
+                              name: { type: string, description: Encrypted with the vault key }
+                              items: { type: integer }
+                        members:
+                          type: array
+                          items:
+                            type: object
+                            properties:
+                              id: { type: string, format: uuid }
+                              user_id: { type: string }
+                              name: { type: string }
+                              email: { type: string }
+                              role: { type: integer }
+                              status: { type: integer }
+                              collections: { type: array, items: { type: object, required: [id], properties: { id: { type: string }, read_only: { type: boolean }, hide_passwords: { type: boolean } } } }
+    post:
+      operationId: createVaultOrg
+      summary: Create a shared vault with its first collection
+      description: All keys are made in the browser; the user becomes its owner.
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, key, public_key, private_key, collection_name]
+              properties:
+                name: { type: string, maxLength: 50 }
+                key: { type: string, description: "The 64-byte vault key, wrapped with the creator's public key (RSA-OAEP, type 4)" }
+                public_key: { type: string, description: The vault's RSA public key, base64 DER }
+                private_key: { type: string, description: Its private key, wrapped by the vault key (type 2) }
+                collection_name: { type: string, description: Encrypted with the vault key (type 2) }
+      responses:
+        "201":
+          description: Created
+          content: { application/json: { schema: { type: object, properties: { id: { type: string } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    patch:
+      operationId: renameVaultOrg
+      summary: Rename a shared vault (owners)
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 50 } } } } }
+      responses:
+        "204": { description: Renamed }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteVaultOrg
+      summary: Delete a shared vault and all its items (owners)
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [master_password_hash], properties: { master_password_hash: { type: string } } } } }
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}/accept:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: acceptVaultOrg
+      summary: Accept an invitation to a shared vault
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "204": { description: Accepted }
+        "404": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}/leave:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: leaveVaultOrg
+      summary: Leave a shared vault, or decline an invitation
+      description: The last owner can't leave.
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "204": { description: Left }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}/candidate:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: email, in: query, required: true, schema: { type: string }, description: "The email of their vault account" }
+    get:
+      operationId: findVaultOrgCandidate
+      summary: Look up someone to add (owners and admins)
+      description: Returns their public key, for wrapping the vault key in the browser. They must have a vault.
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "200":
+          description: The person
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id: { type: string }
+                  name: { type: string }
+                  email: { type: string }
+                  public_key: { type: string, description: Base64 DER }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}/members:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: addVaultOrgMember
+      summary: Add someone to a shared vault (owners and admins)
+      description: |
+        They see an invitation on their Passwords page. Only owners add
+        owners. Users (role 2) see only the collections given.
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [user_id, role, key]
+              properties:
+                user_id: { type: string }
+                role: { type: integer, enum: [0, 1, 2] }
+                key: { type: string, description: "The vault key, wrapped with their public key (type 4)" }
+                collections: { type: array, items: { type: object, required: [id], properties: { id: { type: string }, read_only: { type: boolean }, hide_passwords: { type: boolean } } } }
+      responses:
+        "201":
+          description: Added
+          content: { application/json: { schema: { type: object, properties: { id: { type: string } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}/members/{member}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: member, in: path, required: true, schema: { type: string } }
+    put:
+      operationId: updateVaultOrgMember
+      summary: Change someone's role and collections (owners and admins)
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: { type: integer, enum: [0, 1, 2] }
+                collections: { type: array, items: { type: object, required: [id], properties: { id: { type: string }, read_only: { type: boolean }, hide_passwords: { type: boolean } } } }
+      responses:
+        "204": { description: Changed }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: removeVaultOrgMember
+      summary: Remove someone from a shared vault (owners and admins)
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "204": { description: Removed }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}/collections:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string } }]
+    post:
+      operationId: createVaultCollection
+      summary: Add a collection (owners and admins)
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, description: Encrypted with the vault key } } } } }
+      responses:
+        "201":
+          description: Added
+          content: { application/json: { schema: { type: object, properties: { id: { type: string } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /vault/orgs/{id}/collections/{collection}:
+    parameters:
+      - { name: id, in: path, required: true, schema: { type: string } }
+      - { name: collection, in: path, required: true, schema: { type: string } }
+    patch:
+      operationId: renameVaultCollection
+      summary: Rename a collection (owners and admins)
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string, description: Encrypted with the vault key } } } } }
+      responses:
+        "204": { description: Renamed }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteVaultCollection
+      summary: Delete a collection (owners and admins)
+      description: Items left in no collection stay in the vault, seen by owners and admins.
+      tags: [vault]
+      security: [{ session: [] }]
+      responses:
+        "204": { description: Deleted }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
 
   /usage:
     get:
@@ -1701,6 +1968,10 @@ components:
         | `thumbnail_pending` | 404 | | |
         | `invalid_album_name` | 400 | `name` | `max` |
         | `too_many_albums` | 400 | | `max` |
+        | `vault_forbidden` | 403 | | |
+        | `vault_last_owner` | 409 | | |
+        | `vault_member_exists` | 409 | | |
+        | `vault_no_account` | 404 | | |
       enum:
         - bad_request
         - password_too_short
@@ -1762,6 +2033,10 @@ components:
         - wrong_master_password
         - wrong_two_factor_code
         - two_factor_setup_expired
+        - vault_forbidden
+        - vault_last_owner
+        - vault_member_exists
+        - vault_no_account
 
     Error:
       type: object

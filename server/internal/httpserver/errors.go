@@ -31,6 +31,10 @@ var statusByCode = map[string]int{
 	"thumbnail_pending":       http.StatusNotFound,
 	"wrong_master_password":   http.StatusForbidden,
 	"rate_limited":            http.StatusTooManyRequests,
+	"vault_forbidden":         http.StatusForbidden,
+	"vault_last_owner":        http.StatusConflict,
+	"vault_member_exists":     http.StatusConflict,
+	"vault_no_account":        http.StatusNotFound,
 }
 
 // fail writes the response for err: a translatable error with its status, or

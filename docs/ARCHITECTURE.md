@@ -457,8 +457,9 @@ not publish a spec for third-party servers.
   and failed sign-ins are rate limited per IP and account and take as long
   as successful ones. The web app lists signed-in apps and signs them out.
 - **Data:** items ("ciphers") and folders are stored as the apps send them:
-  encrypted fields as JSON, with type, folder, favorite and dates kept
-  apart. An edit made from an out-of-date copy (`lastKnownRevisionDate`) is
+  encrypted fields as JSON, with type and dates kept apart; folder and
+  favorite are each user's own (`vault_cipher_prefs`), since a shared item
+  has several readers. An edit made from an out-of-date copy (`lastKnownRevisionDate`) is
   refused, so the app syncs instead of overwriting. Supported: sync, items
   (create, edit, move, favorite, trash, restore, delete, bulk operations,
   import, purge), folders, profile, revision date, devices, known-device
@@ -523,9 +524,44 @@ not publish a spec for third-party servers.
   falls 32 messages behind is dropped, and its app syncs when it
   reconnects. Any origin may connect, since the token is not a cookie. The
   apps need HTTPS for this. Mobile push (Bitwarden's relay) is not used.
+  Changes to a shared item go to everyone who can see it, and membership
+  or collection changes send "sync organization keys".
+- **Shared vaults** ("organizations" in the apps): an item owned by a
+  shared vault instead of a user (`vault_ciphers.org_id`), shown to its
+  members through collections. Managed on the Passwords page, where the
+  user unlocks with the master password (the browser gets the user key and
+  RSA private key, `POST /api/v1/vault/unlock-key`) and the browser does
+  all key work (`web/src/lib/vaultcrypto.ts`):
+  - *Creating* one makes a 64-byte vault key, an RSA-2048 key pair whose
+    private key is wrapped with the vault key, and a first collection; the
+    owner's copy of the vault key is wrapped with their public key
+    (RSA-OAEP, type 4). Collection names are encrypted with the vault key.
+  - *Adding someone* (owners and admins): they pick a KumoKeep user who
+    has a vault (`GET .../candidate?email=`), and the browser wraps the
+    vault key with that user's public key there and then. The new member
+    sees an invitation on their Passwords page and accepts or declines;
+    there is no separate confirm step, since the key is already theirs.
+  - *Roles:* owner (everything, including renaming and deleting the vault,
+    which needs the master password), admin (people other than owners, and
+    collections), user (only the collections given, each optionally
+    read-only and/or with passwords hidden; hiding is done by the apps).
+    The last owner can't leave or be demoted.
+  - *In the apps:* sync lists accepted vaults in `profile.organizations`
+    (and `organizationsNew`, which newer apps read first) and the
+    collections each member sees, with per-item `edit` and `viewPassword`.
+    Items are shared with `PUT /ciphers/{id}/share` (re-encrypted with the
+    vault key by the app, attachments' keys included), moved between
+    collections with `/ciphers/{id}/collections`, created straight into a
+    vault with `POST /ciphers/create`; members leave with
+    `POST /organizations/{id}/leave`. Org admin screens of the apps
+    (Bitwarden's web vault) aren't served.
+  - A shared item's attachments count toward the storage of whoever
+    uploaded them, and stay when that person leaves.
 - Not yet: other two-step methods (email, security keys), site icons
   (apps show generic ones, which also keeps your list of sites private),
-  KDF changes, emergency access, Send, organizations and sharing.
+  KDF changes, emergency access, Send; for shared vaults, groups, policies,
+  custom roles, invites by email for people without a vault, and
+  account recovery.
 - **Implementation order:**
   1. `prelogin`, registration, `identity/connect/token` (password + refresh grants)
   2. `sync`, ciphers CRUD, folders
@@ -960,7 +996,10 @@ Environment variables (a config file may be added later):
    - *Done:* live notifications over the SignalR WebSocket hub (tested with
      a MessagePack client following the apps' protocol; message shapes
      checked against the apps' source).
-   - *Next:* check with the mobile apps and browser extension; then step 4
-     (organizations).
+   - *Done:* shared vaults (organizations and collections; checked with
+     the CLI: the org and its collection decrypt, an item moved into it
+     shows and decrypts for the other member after they accept, and their
+     edit reaches the owner).
+   - *Next:* check with the mobile apps and browser extension.
 7. **Desktop client v2:** encrypted vault backups, restore and export.
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.
