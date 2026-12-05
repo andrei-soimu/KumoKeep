@@ -50,6 +50,14 @@ func (s *Service) Handler() http.Handler {
 		mux.HandleFunc("GET "+api(p), a(s.handleEmptyList))
 	}
 
+	mux.HandleFunc("POST "+api("/ciphers/{id}/attachment/v2"), a(s.handleCreateAttachment))
+	mux.HandleFunc("POST "+api("/ciphers/{id}/attachment"), a(s.handleLegacyAttachment))
+	mux.HandleFunc("POST "+api("/ciphers/{id}/attachment/{aid}"), a(s.handleUploadAttachment))
+	mux.HandleFunc("GET "+api("/ciphers/{id}/attachment/{aid}"), a(s.handleGetAttachment))
+	mux.HandleFunc("DELETE "+api("/ciphers/{id}/attachment/{aid}"), a(s.handleDeleteAttachment))
+	mux.HandleFunc("POST "+api("/ciphers/{id}/attachment/{aid}/delete"), a(s.handleDeleteAttachment))
+	mux.HandleFunc("GET "+Prefix+"/attachments/{cid}/{aid}", s.handleDownload)
+
 	mux.HandleFunc("GET "+api("/ciphers"), a(s.handleListCiphers))
 	mux.HandleFunc("POST "+api("/ciphers"), a(s.handleCreateCipher))
 	mux.HandleFunc("POST "+api("/ciphers/create"), a(s.handleCreateCipher))

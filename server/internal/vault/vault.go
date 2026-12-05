@@ -25,6 +25,8 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -50,6 +52,8 @@ type Service struct {
 	baseURL *url.URL
 	now     func() time.Time
 
+	attachDir string // <data>/vault/attachments
+
 	jwtKey []byte
 
 	// ClientIP returns the client's address (set by the HTTP server, which
@@ -61,10 +65,12 @@ type Service struct {
 	unauthByIP     *limiter
 }
 
-// NewService loads (or creates) the token signing key.
-func NewService(ctx context.Context, db *sql.DB, baseURL *url.URL, log *slog.Logger) (*Service, error) {
+// NewService loads (or creates) the token signing key. Attachments are
+// kept under dataDir/vault/attachments.
+func NewService(ctx context.Context, db *sql.DB, baseURL *url.URL, dataDir string, log *slog.Logger) (*Service, error) {
 	s := &Service{
 		db: db, log: log, baseURL: baseURL, now: time.Now,
+		attachDir:      filepath.Join(dataDir, "vault", "attachments"),
 		ClientIP:       func(r *http.Request) string { return r.RemoteAddr },
 		loginByIP:      newLimiter(20, 15*time.Minute),
 		loginByAccount: newLimiter(10, 15*time.Minute),
@@ -80,6 +86,9 @@ func NewService(ctx context.Context, db *sql.DB, baseURL *url.URL, log *slog.Log
 		err = db.QueryRowContext(ctx, `SELECT value FROM vault_secrets WHERE name = 'jwt'`).Scan(&s.jwtKey)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := os.MkdirAll(s.attachDir, 0o700); err != nil {
 		return nil, err
 	}
 	return s, nil

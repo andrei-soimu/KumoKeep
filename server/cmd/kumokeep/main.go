@@ -103,7 +103,7 @@ func setup(ctx context.Context, newLog func(*config.Config) *slog.Logger) (*serv
 	filesSvc := files.NewService(database, cfg.DataDir, log)
 	filesSvc.MaxUploadBytes = cfg.MaxUploadBytes
 	queue := jobs.New(database, log)
-	vaultSvc, err := vault.NewService(ctx, database, cfg.BaseURL, log)
+	vaultSvc, err := vault.NewService(ctx, database, cfg.BaseURL, cfg.DataDir, log)
 	if err != nil {
 		database.Close()
 		return fail(err)
@@ -139,6 +139,7 @@ func serve() error {
 	tools := photos.FindTools()
 	log.Info("photo tools", "vipsthumbnail", tools.Vips != "", "ffmpeg", tools.FFmpeg != "", "ffprobe", tools.FFprobe != "")
 	go svc.jobs.Run(ctx, max(1, min(4, runtime.NumCPU()/2)))
+	go svc.vault.RunCleanup(ctx)
 	go func() {
 		if err := svc.photos.Start(ctx); err != nil && ctx.Err() == nil {
 			log.Error("photos: start failed", "err", err)

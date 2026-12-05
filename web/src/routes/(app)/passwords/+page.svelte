@@ -2,6 +2,7 @@
 	import {
 		api,
 		errorMessage,
+		formatBytes,
 		formatDate,
 		formatRelative,
 		getLocale,
@@ -177,6 +178,7 @@
 			<p class="muted">
 				{m.vault_summary({ items: status.items ?? 0, folders: status.folders ?? 0, date: formatDate(status.created_at ?? '') })}
 				{m.vault_signed_in_as({ email: status.email ?? '' })}
+				{#if status.attachment_bytes}{m.vault_attachments_used({ size: formatBytes(status.attachment_bytes) })}{/if}
 			</p>
 			<div class="field">
 				<span class="field-label">{m.vault_server_label()}</span>

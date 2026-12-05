@@ -305,6 +305,7 @@
 	"vault_ready": "La tua cassaforte è pronta",
 	"vault_summary": "{items, plural, one {# elemento} other {# elementi}} in {folders, plural, one {# cartella} other {# cartelle}}. Creata il {date}.",
 	"vault_signed_in_as": "Accedi alle app come {email}.",
+	"vault_attachments_used": "Gli allegati occupano {size} del tuo spazio.",
 	"vault_server_label": "Indirizzo del server per le app",
 	"vault_devices": "App collegate",
 	"vault_devices_empty": "Nessuna app collegata.",

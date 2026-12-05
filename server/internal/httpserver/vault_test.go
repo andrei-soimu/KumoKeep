@@ -1,11 +1,18 @@
 package httpserver
 
 import (
+	"bytes"
+	"context"
 	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -505,5 +512,177 @@ func TestVaultTwoFactor(t *testing.T) {
 	}
 	if r, _ := e.vaultToken(t, login(a, a.PasswordHash)); r.StatusCode != 200 {
 		t.Fatalf("after disabling: %d", r.StatusCode)
+	}
+}
+
+// multipartUpload builds an attachment upload the way the apps send it.
+func multipartUpload(t *testing.T, key, fileName string, data []byte) (string, string) {
+	t.Helper()
+	var b bytes.Buffer
+	mw := multipart.NewWriter(&b)
+	if key != "" {
+		mw.WriteField("key", key)
+	}
+	fw, err := mw.CreateFormFile("data", fileName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fw.Write(data)
+	mw.Close()
+	return b.String(), mw.FormDataContentType()
+}
+
+// TestVaultAttachments uploads, downloads and deletes attachments, and
+// checks they count toward the quota and leave no files behind.
+func TestVaultAttachments(t *testing.T) {
+	e := newTestEnv(t)
+	e.loginAs(t, "alice")
+	a := vaulttest.NewAccount("alice@example.com", "correct horse battery staple", vaultIterations)
+	e.do(t, "POST", "/api/v1/vault/registration", "", nil)
+	if r := e.registerVault(t, a); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	_, tok := e.vaultToken(t, login(a, a.PasswordHash))
+	access := tok["access_token"].(string)
+	auth := map[string]string{"Authorization": "Bearer " + access}
+	_, item := e.vaultJSON(t, "POST", "/api/ciphers", map[string]any{
+		"type": 2, "name": vaulttest.EncryptString(a.UserKey, "Passport scan"), "secureNote": map[string]any{"type": 0},
+	}, access)
+	cid := item["id"].(string)
+
+	// The app encrypts the file with its own key; the server sees ciphertext.
+	fileKey := vaulttest.NewKey()
+	content := bytes.Repeat([]byte("scan "), 50_000)
+	encrypted := []byte(vaulttest.Encrypt(fileKey, content))
+	encName := vaulttest.EncryptString(a.UserKey, "passport.pdf")
+	encKey := vaulttest.Encrypt(a.UserKey, fileKey.Bytes())
+
+	r, created := e.vaultJSON(t, "POST", "/api/ciphers/"+cid+"/attachment/v2",
+		map[string]any{"key": encKey, "fileName": encName, "fileSize": len(encrypted), "adminRequest": false}, access)
+	if r.StatusCode != 200 || created["fileUploadType"] != float64(0) || created["object"] != "attachment-fileUpload" ||
+		len(created["cipherResponse"].(map[string]any)["attachments"].([]any)) != 1 {
+		t.Fatalf("create: %d %v", r.StatusCode, created)
+	}
+	aid := created["attachmentId"].(string)
+	if created["url"] != "/ciphers/"+cid+"/attachment/"+aid {
+		t.Fatalf("upload url: %v", created["url"])
+	}
+	// Not listed until the file is there.
+	_, sync := e.vaultJSON(t, "GET", "/api/sync", nil, access)
+	if sync["ciphers"].([]any)[0].(map[string]any)["attachments"] != nil {
+		t.Fatal("attachment listed before upload")
+	}
+
+	// A file of the wrong size is refused.
+	body, ctype := multipartUpload(t, "", encName, append(encrypted, make([]byte, 2<<20)...))
+	if r := e.do(t, "POST", "/vault/api/ciphers/"+cid+"/attachment/"+aid, body, map[string]string{
+		"Authorization": auth["Authorization"], "Content-Type": ctype}); r.StatusCode != 400 {
+		t.Fatalf("wrong size: %d", r.StatusCode)
+	}
+	body, ctype = multipartUpload(t, "", encName, encrypted)
+	up := map[string]string{"Authorization": auth["Authorization"], "Content-Type": ctype}
+	if r := e.do(t, "POST", "/vault/api/ciphers/"+cid+"/attachment/"+aid, body, up); r.StatusCode != 200 {
+		t.Fatalf("upload: %d", r.StatusCode)
+	}
+	if r := e.do(t, "POST", "/vault/api/ciphers/"+cid+"/attachment/"+aid, body, up); r.StatusCode != 400 {
+		t.Fatalf("second upload: %d", r.StatusCode)
+	}
+
+	_, sync = e.vaultJSON(t, "GET", "/api/sync", nil, access)
+	atts := sync["ciphers"].([]any)[0].(map[string]any)["attachments"].([]any)
+	listed := atts[0].(map[string]any)
+	if len(atts) != 1 || listed["id"] != aid || listed["fileName"] != encName || listed["key"] != encKey ||
+		listed["size"] != strconv.Itoa(len(encrypted)) || listed["sizeName"] == "" {
+		t.Fatalf("listed: %v", atts)
+	}
+
+	// Download: a signed link, fetched without the access token.
+	_, dl := e.vaultJSON(t, "GET", "/api/ciphers/"+cid+"/attachment/"+aid, nil, access)
+	link := dl["url"].(string)
+	if !strings.Contains(link, "/vault/attachments/"+cid+"/"+aid+"?token=") {
+		t.Fatalf("download link: %v", dl)
+	}
+	res, err := http.Get(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, _ := io.ReadAll(res.Body)
+	res.Body.Close()
+	if res.StatusCode != 200 || !bytes.Equal(got, encrypted) {
+		t.Fatalf("download: %d, %d bytes", res.StatusCode, len(got))
+	}
+	plain, err := vaulttest.Decrypt(fileKey, string(got))
+	if err != nil || !bytes.Equal(plain, content) {
+		t.Fatalf("decrypt download: %v", err)
+	}
+	for _, bad := range []string{
+		strings.Replace(link, "token=", "token=1", 1),
+		link[:strings.Index(link, "?")],
+		strings.Replace(link, aid, "0123456789abcdef0123", 1),
+	} {
+		if res, _ := http.Get(bad); res.StatusCode != 404 {
+			t.Fatalf("bad link %s: %d", bad, res.StatusCode)
+		}
+	}
+
+	// Older apps upload the key and file in one request.
+	body, ctype = multipartUpload(t, encKey, encName, []byte("2.small|file|mac"))
+	r = e.do(t, "POST", "/vault/api/ciphers/"+cid+"/attachment", body, map[string]string{
+		"Authorization": auth["Authorization"], "Content-Type": ctype})
+	legacy := decodeJSONBody[map[string]any](t, r)
+	if r.StatusCode != 200 || len(legacy["attachments"].([]any)) != 2 {
+		t.Fatalf("legacy upload: %d %v", r.StatusCode, legacy)
+	}
+
+	// Attachments count toward the storage quota.
+	usage := decodeJSONBody[map[string]any](t, e.do(t, "GET", "/api/v1/usage", "", nil))
+	if usage["used_bytes"] != float64(len(encrypted)+len("2.small|file|mac")) {
+		t.Fatalf("usage: %v", usage)
+	}
+	e.db.Exec(`UPDATE users SET quota_bytes = ? WHERE username = 'alice'`, len(encrypted)+1000)
+	if r, _ := e.vaultJSON(t, "POST", "/api/ciphers/"+cid+"/attachment/v2",
+		map[string]any{"key": encKey, "fileName": encName, "fileSize": "5000"}, access); r.StatusCode != 400 {
+		t.Fatalf("over quota: %d", r.StatusCode)
+	}
+	if r, _ := e.vaultJSON(t, "POST", "/api/ciphers/"+cid+"/attachment/v2",
+		map[string]any{"key": encKey, "fileName": encName, "fileSize": 600 << 20}, access); r.StatusCode != 413 {
+		t.Fatalf("too large: %d", r.StatusCode)
+	}
+
+	// Deleting removes the file.
+	file := filepath.Join(e.data, "vault", "attachments", cid, aid)
+	if _, err := os.Stat(file); err != nil {
+		t.Fatalf("file on disk: %v", err)
+	}
+	r, del := e.vaultJSON(t, "DELETE", "/api/ciphers/"+cid+"/attachment/"+aid, nil, access)
+	if r.StatusCode != 200 || len(del["cipher"].(map[string]any)["attachments"].([]any)) != 1 {
+		t.Fatalf("delete: %d %v", r.StatusCode, del)
+	}
+	if _, err := os.Stat(file); !os.IsNotExist(err) {
+		t.Fatalf("file left after delete: %v", err)
+	}
+	if res, _ := http.Get(link); res.StatusCode != 404 {
+		t.Fatalf("deleted attachment still downloads: %d", res.StatusCode)
+	}
+
+	// Deleting the item for good removes its folder of attachments.
+	if r, _ := e.vaultJSON(t, "DELETE", "/api/ciphers/"+cid, nil, access); r.StatusCode != 200 {
+		t.Fatalf("delete item: %d", r.StatusCode)
+	}
+	if _, err := os.Stat(filepath.Join(e.data, "vault", "attachments", cid)); !os.IsNotExist(err) {
+		t.Fatalf("attachments left after deleting the item: %v", err)
+	}
+
+	// The clean-up removes files without a record (older than an hour).
+	orphan := filepath.Join(e.data, "vault", "attachments", "0000aaaa-0000-0000-0000-000000000000", "0123456789abcdef0123")
+	os.MkdirAll(filepath.Dir(orphan), 0o700)
+	os.WriteFile(orphan, []byte("x"), 0o600)
+	old := time.Now().Add(-2 * time.Hour)
+	os.Chtimes(orphan, old, old)
+	if err := e.vault.Cleanup(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Dir(orphan)); !os.IsNotExist(err) {
+		t.Fatalf("orphan left: %v", err)
 	}
 }

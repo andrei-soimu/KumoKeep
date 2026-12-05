@@ -831,9 +831,11 @@ func (q *Queries) UpdateNodeContent(ctx context.Context, arg UpdateNodeContentPa
 }
 
 const usageBytes = `-- name: UsageBytes :one
-SELECT CAST(COALESCE(SUM(size), 0) AS INTEGER) FROM nodes WHERE user_id = ?
+SELECT CAST(COALESCE((SELECT SUM(size) FROM nodes WHERE nodes.user_id = ?1), 0)
+    + COALESCE((SELECT SUM(size) FROM vault_attachments a WHERE a.user_id = ?1), 0) AS INTEGER)
 `
 
+// Files (with the trash) and password vault attachments.
 func (q *Queries) UsageBytes(ctx context.Context, userID string) (int64, error) {
 	row := q.db.QueryRowContext(ctx, usageBytes, userID)
 	var column_1 int64

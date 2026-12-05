@@ -34,6 +34,8 @@ type cipher struct {
 	CreatedMs  int64
 	RevisionMs int64
 	DeletedMs  sql.NullInt64
+
+	Attachments []map[string]any // filled by the loaders (attachments.go)
 }
 
 const cipherColumns = `id, type, folder_id, data, favorite, created_ms, revision_ms, deleted_ms`
@@ -73,6 +75,9 @@ func (c cipher) json() map[string]any {
 	}
 	if c.FolderID.Valid {
 		out["folderId"] = c.FolderID.String
+	}
+	if len(c.Attachments) > 0 {
+		out["attachments"] = c.Attachments
 	}
 	if c.DeletedMs.Valid {
 		out["deletedDate"] = date(c.DeletedMs.Int64)
@@ -128,17 +133,36 @@ func (s *Service) ciphers(ctx context.Context, userID string) ([]cipher, error) 
 		}
 		out = append(out, c)
 	}
-	return out, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	atts, err := s.attachments(ctx, s.db, userID, "")
+	if err != nil {
+		return nil, err
+	}
+	for i := range out {
+		s.withAttachments(&out[i], atts[out[i].ID])
+	}
+	return out, nil
 }
 
 func (s *Service) cipherByID(ctx context.Context, q interface {
 	QueryRowContext(context.Context, string, ...any) *sql.Row
+	QueryContext(context.Context, string, ...any) (*sql.Rows, error)
 }, userID, id string) (cipher, error) {
 	c, err := scanCipher(q.QueryRowContext(ctx, `SELECT `+cipherColumns+` FROM vault_ciphers WHERE id = ? AND user_id = ?`, id, userID))
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, errNotFound
 	}
-	return c, err
+	if err != nil {
+		return c, err
+	}
+	atts, err := s.attachments(ctx, q, userID, id)
+	if err != nil {
+		return c, err
+	}
+	s.withAttachments(&c, atts[id])
+	return c, nil
 }
 
 // cipherInput is an item as an app sends it.
@@ -393,6 +417,9 @@ func (s *Service) handleOne(op bulkOp) func(http.ResponseWriter, *http.Request, 
 			s.fail(w, r, err)
 			return
 		}
+		if op == hardDelete {
+			s.removeCipherFiles(id)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{})
 	}
 }
@@ -417,6 +444,9 @@ func (s *Service) handleBulk(op bulkOp) func(http.ResponseWriter, *http.Request,
 		if err != nil {
 			s.fail(w, r, err)
 			return
+		}
+		if op == hardDelete {
+			s.removeCipherFiles(req.IDs...)
 		}
 		if op != restore {
 			writeJSON(w, http.StatusOK, map[string]any{})
@@ -533,17 +563,29 @@ func (s *Service) handlePurge(w http.ResponseWriter, r *http.Request, au authed)
 		s.fail(w, r, err)
 		return
 	}
+	var ids []string
 	err := s.inTx(r.Context(), au.Account.UserID, func(tx *sql.Tx) error {
-		if _, err := tx.ExecContext(r.Context(), `DELETE FROM vault_ciphers WHERE user_id = ?`, au.Account.UserID); err != nil {
+		rows, err := tx.QueryContext(r.Context(), `DELETE FROM vault_ciphers WHERE user_id = ? RETURNING id`, au.Account.UserID)
+		if err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(r.Context(), `DELETE FROM vault_folders WHERE user_id = ?`, au.Account.UserID)
+		for rows.Next() {
+			var id string
+			rows.Scan(&id)
+			ids = append(ids, id)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		_, err = tx.ExecContext(r.Context(), `DELETE FROM vault_folders WHERE user_id = ?`, au.Account.UserID)
 		return err
 	})
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
+	s.removeCipherFiles(ids...)
 	s.log.Info("vault: purged", "user", au.Account.UserID)
 	writeJSON(w, http.StatusOK, map[string]any{})
 }

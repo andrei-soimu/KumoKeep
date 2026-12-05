@@ -40,6 +40,7 @@ type Status struct {
 	Folders          int
 	KDF              KDF
 	TwoFactor        bool
+	AttachmentBytes  int64 // counted in the storage quota
 	Devices          []Device
 	RegistrationOpen *time.Time // until when an app may create the account
 }
@@ -80,8 +81,9 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	if a.KdfParallelism.Valid {
 		st.KDF.Parallelism = &a.KdfParallelism.Int64
 	}
-	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM vault_ciphers WHERE user_id = ? AND deleted_ms IS NULL),
-		(SELECT count(*) FROM vault_folders WHERE user_id = ?)`, userID, userID).Scan(&st.Items, &st.Folders); err != nil {
+	if err := s.db.QueryRowContext(ctx, `SELECT (SELECT count(*) FROM vault_ciphers WHERE user_id = ?1 AND deleted_ms IS NULL),
+		(SELECT count(*) FROM vault_folders WHERE user_id = ?1),
+		(SELECT COALESCE(SUM(size), 0) FROM vault_attachments WHERE user_id = ?1)`, userID).Scan(&st.Items, &st.Folders, &st.AttachmentBytes); err != nil {
 		return st, err
 	}
 	devices, err := s.devices(ctx, userID)

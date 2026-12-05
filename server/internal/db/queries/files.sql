@@ -51,7 +51,9 @@ SELECT * FROM nodes WHERE user_id = ? AND trashed_at IS NOT NULL ORDER BY trashe
 SELECT * FROM nodes WHERE trashed_at IS NOT NULL AND trashed_at < ?;
 
 -- name: UsageBytes :one
-SELECT CAST(COALESCE(SUM(size), 0) AS INTEGER) FROM nodes WHERE user_id = ?;
+-- Files (with the trash) and password vault attachments.
+SELECT CAST(COALESCE((SELECT SUM(size) FROM nodes WHERE nodes.user_id = sqlc.arg(user_id)), 0)
+    + COALESCE((SELECT SUM(size) FROM vault_attachments a WHERE a.user_id = sqlc.arg(user_id)), 0) AS INTEGER);
 
 -- name: InsertChange :one
 INSERT INTO changes (user_id, node_id, op, created_at) VALUES (?, ?, ?, ?)

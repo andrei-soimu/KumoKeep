@@ -236,6 +236,8 @@ export type VaultStatus = {
 	kdf?: VaultKdf;
 	/** Two-step login (authenticator codes) is on. */
 	two_factor?: boolean;
+	/** Space attachments take, counted in the storage quota. */
+	attachment_bytes?: number;
 };
 
 export type VaultTwoFactorSetup = {

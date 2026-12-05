@@ -37,6 +37,7 @@ func (s *Server) handleVaultStatus(w http.ResponseWriter, r *http.Request) {
 		resp["email"], resp["created_at"], resp["items"], resp["folders"], resp["devices"] =
 			st.Email, st.CreatedAt, st.Items, st.Folders, devices
 		resp["two_factor"] = st.TwoFactor
+		resp["attachment_bytes"] = st.AttachmentBytes
 		resp["kdf"] = map[string]any{
 			"type": st.KDF.Type, "iterations": st.KDF.Iterations, "memory": st.KDF.Memory, "parallelism": st.KDF.Parallelism,
 		}

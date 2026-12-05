@@ -1072,6 +1072,7 @@ paths:
                   items: { type: integer }
                   folders: { type: integer }
                   two_factor: { type: boolean, description: Two-step login is on }
+                  attachment_bytes: { type: integer, description: Space attachments take (counted in the storage quota) }
                   kdf:
                     type: object
                     description: How the apps derive the master key
@@ -1225,7 +1226,7 @@ paths:
   /usage:
     get:
       operationId: getUsage
-      summary: Storage used (including the trash) and the quota
+      summary: Storage used (files with the trash, and password vault attachments) and the quota
       tags: [files]
       responses:
         "200":

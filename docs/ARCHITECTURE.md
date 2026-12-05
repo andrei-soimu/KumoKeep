@@ -494,8 +494,21 @@ not publish a spec for third-party servers.
   limit, which resets only after a full sign-in. Tables `vault_two_factor`
   and `vault_two_factor_setup` (10-minute set-up); the TOTP secret is
   stored as is, since the server must compute codes.
-- Not yet: other two-step methods (email, security keys), attachments,
-  live notifications (apps sync on their own schedule), site icons (apps
+- **Attachments:** the apps encrypt each file with its own key and upload
+  the ciphertext, which is stored as is under
+  `<data>/vault/attachments/<item>/<attachment>` (table
+  `vault_attachments`; up to 500 MB each). Current apps create the record
+  first (`POST /ciphers/{id}/attachment/v2`) and then upload to the URL it
+  returns; older ones upload key and file in one request. The size must
+  match what the app announced (within 1 MiB). Downloads use signed links
+  valid for 5 minutes, since the apps fetch the file without their token.
+  Attachments count toward the user's storage quota, with files (the
+  usage figure includes them). Deleting an attachment, or an item for good,
+  or purging the vault, removes the files; a clean-up at start and then
+  daily removes records whose upload never came (after a day) and files
+  without a record (such as after a user is deleted).
+- Not yet: other two-step methods (email, security keys), live
+  notifications (apps sync on their own schedule), site icons (apps
   show generic ones, which also keeps your list of sites private), KDF
   changes, emergency access, Send, organizations and sharing.
 - **Implementation order:**
@@ -927,7 +940,9 @@ Environment variables (a config file may be added later):
      Passwords page; checked with the CLI: code required, wrong and reused
      codes refused, recovery code signs in and turns it off; the QR code
      scans).
-   - *Next:* check with the mobile apps and browser extension; then the
-     rest of step 3 (attachments, notifications) and step 4 (organizations).
+   - *Done:* attachments (checked with the CLI: upload, download identical,
+     delete, files gone after deleting the item).
+   - *Next:* check with the mobile apps and browser extension; then live
+     notifications (rest of step 3) and step 4 (organizations).
 7. **Desktop client v2:** encrypted vault backups, restore and export.
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.

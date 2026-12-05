@@ -258,6 +258,17 @@ type VaultAccount struct {
 	UpdatedAt      int64
 }
 
+type VaultAttachment struct {
+	ID        string
+	CipherID  string
+	UserID    string
+	FileName  string
+	Key       sql.NullString
+	Size      int64
+	Uploaded  int64
+	CreatedMs int64
+}
+
 type VaultCipher struct {
 	ID         string
 	UserID     string

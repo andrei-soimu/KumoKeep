@@ -305,6 +305,7 @@
 	"vault_ready": "Your vault is ready",
 	"vault_summary": "{items, plural, one {# item} other {# items}} in {folders, plural, one {# folder} other {# folders}}. Created {date}.",
 	"vault_signed_in_as": "Sign in to the apps as {email}.",
+	"vault_attachments_used": "Attachments use {size} of your storage.",
 	"vault_server_label": "Server address for the apps",
 	"vault_devices": "Signed-in apps",
 	"vault_devices_empty": "No app is signed in.",
