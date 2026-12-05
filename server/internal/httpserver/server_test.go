@@ -18,7 +18,9 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/config"
 	"github.com/andrei-soimu/KumoKeep/server/internal/db"
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
+	"github.com/andrei-soimu/KumoKeep/server/internal/jobs"
 	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
+	"github.com/andrei-soimu/KumoKeep/server/internal/photos"
 )
 
 type testEnv struct {
@@ -26,6 +28,8 @@ type testEnv struct {
 	srv    *httptest.Server
 	client *http.Client
 	auth   *auth.Service
+	jobs   *jobs.Queue
+	photos *photos.Service
 }
 
 func newTestEnv(t *testing.T) *testEnv {
@@ -48,10 +52,13 @@ func newTestEnv(t *testing.T) *testEnv {
 	srv.Start()
 	t.Cleanup(srv.Close)
 	cfg.BaseURL, _ = url.Parse(srv.URL)
-	srv.Config.Handler = New(cfg, authSvc, filesSvc, notes.NewService(database, filesSvc, log), log).Handler()
+	dataDir := t.TempDir()
+	queue := jobs.New(database, log)
+	photosSvc := photos.NewService(database, filesSvc, queue, photos.FindTools(), dataDir, log)
+	srv.Config.Handler = New(cfg, authSvc, filesSvc, notes.NewService(database, filesSvc, log), photosSvc, log).Handler()
 
 	jar, _ := cookiejar.New(nil)
-	return &testEnv{db: database, srv: srv, client: &http.Client{Jar: jar}, auth: authSvc}
+	return &testEnv{db: database, srv: srv, client: &http.Client{Jar: jar}, auth: authSvc, jobs: queue, photos: photosSvc}
 }
 
 func (e *testEnv) do(t *testing.T, method, path, body string, hdr map[string]string) *http.Response {

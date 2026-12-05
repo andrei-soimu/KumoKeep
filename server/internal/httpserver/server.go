@@ -10,6 +10,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/config"
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
 	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
+	"github.com/andrei-soimu/KumoKeep/server/internal/photos"
 	"github.com/andrei-soimu/KumoKeep/server/internal/web"
 )
 
@@ -17,11 +18,12 @@ import (
 const loginWindow = 15 * time.Minute
 
 type Server struct {
-	cfg   *config.Config
-	auth  *auth.Service
-	files *files.Service
-	notes *notes.Service
-	log   *slog.Logger
+	cfg    *config.Config
+	auth   *auth.Service
+	files  *files.Service
+	notes  *notes.Service
+	photos *photos.Service
+	log    *slog.Logger
 
 	loginByIP      *rateLimiter
 	loginByAccount *rateLimiter
@@ -33,12 +35,13 @@ type Server struct {
 	shareUnlockFails *rateLimiter
 }
 
-func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, notesSvc *notes.Service, log *slog.Logger) *Server {
+func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, notesSvc *notes.Service, photosSvc *photos.Service, log *slog.Logger) *Server {
 	return &Server{
 		cfg:            cfg,
 		auth:           authSvc,
 		files:          filesSvc,
 		notes:          notesSvc,
+		photos:         photosSvc,
 		log:            log,
 		loginByIP:      newRateLimiter(20, loginWindow),
 		loginByAccount: newRateLimiter(5, loginWindow),
@@ -93,6 +96,19 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/notes/{id}", s.requireScope(auth.ScopeFiles, s.handleGetNote))
 	api.Handle("PUT /api/v1/notes/{id}/content", s.requireScope(auth.ScopeFiles, s.handleSaveNote))
 	api.Handle("GET /api/v1/notes/{id}/attachment", s.requireScope(auth.ScopeFiles, s.handleNoteAttachment))
+
+	// Photos: images and videos under /Photos, also covered by the files scope.
+	api.Handle("GET /api/v1/photos", s.requireScope(auth.ScopeFiles, s.handleTimeline))
+	api.Handle("POST /api/v1/photos/upload-folder", s.requireScope(auth.ScopeFiles, s.handleUploadFolder))
+	api.Handle("GET /api/v1/photos/{id}", s.requireScope(auth.ScopeFiles, s.handleGetPhoto))
+	api.Handle("GET /api/v1/photos/{id}/thumbnail", s.requireScope(auth.ScopeFiles, s.handleThumbnail))
+	api.Handle("GET /api/v1/albums", s.requireScope(auth.ScopeFiles, s.handleListAlbums))
+	api.Handle("POST /api/v1/albums", s.requireScope(auth.ScopeFiles, s.handleCreateAlbum))
+	api.Handle("GET /api/v1/albums/{id}", s.requireScope(auth.ScopeFiles, s.handleGetAlbum))
+	api.Handle("PATCH /api/v1/albums/{id}", s.requireScope(auth.ScopeFiles, s.handleUpdateAlbum))
+	api.Handle("DELETE /api/v1/albums/{id}", s.requireScope(auth.ScopeFiles, s.handleDeleteAlbum))
+	api.Handle("POST /api/v1/albums/{id}/photos", s.requireScope(auth.ScopeFiles, s.albumItems(true)))
+	api.Handle("POST /api/v1/albums/{id}/photos/remove", s.requireScope(auth.ScopeFiles, s.albumItems(false)))
 
 	// Share links: owners
 	api.Handle("POST /api/v1/files/{id}/shares", s.requireScope(auth.ScopeFiles, s.handleCreateShare))

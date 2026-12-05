@@ -27,6 +27,8 @@ var statusByCode = map[string]int{
 	"share_password_required": http.StatusUnauthorized,
 	"wrong_share_password":    http.StatusForbidden,
 	"note_too_large":          http.StatusRequestEntityTooLarge,
+	"not_a_photo":             http.StatusNotFound,
+	"thumbnail_pending":       http.StatusNotFound,
 }
 
 // fail writes the response for err: a translatable error with its status, or

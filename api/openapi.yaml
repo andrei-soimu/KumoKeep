@@ -878,6 +878,176 @@ paths:
           content: { image/*: { schema: { type: string, format: binary } } }
         "404": { $ref: "#/components/responses/Error" }
 
+  /photos:
+    get:
+      operationId: timeline
+      summary: Photos and videos by date taken, newest first
+      description: |
+        Media under `/Photos` (outside dot-folders), recognised by extension.
+        New or changed files are `pending` until a background job has read
+        their metadata and made thumbnails (`processing` counts them).
+      tags: [photos]
+      parameters:
+        - { name: album, in: query, schema: { type: string, format: uuid }, description: Only this album's photos. }
+        - { name: cursor, in: query, schema: { type: string }, description: '`next` from the previous page.' }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
+      responses:
+        "200":
+          description: A page of photos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photos, next, processing]
+                properties:
+                  photos: { type: array, items: { $ref: "#/components/schemas/Photo" } }
+                  next: { type: [string, "null"], description: null on the last page. }
+                  processing: { type: integer }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /photos/upload-folder:
+    post:
+      operationId: photoUploadFolder
+      summary: The folder for photos uploaded now
+      description: '`/Photos/<year>/<month>`, created if needed. Upload into it with tus.'
+      tags: [photos]
+      responses:
+        "200": { $ref: "#/components/responses/Node" }
+
+  /photos/{id}:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: getPhoto
+      summary: One photo, with the albums it's in
+      tags: [photos]
+      responses:
+        "200":
+          description: The photo
+          content: { application/json: { schema: { $ref: "#/components/schemas/Photo" } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /photos/{id}/thumbnail:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: photoThumbnail
+      summary: A thumbnail
+      description: |
+        `s` fits 400×400, `l` 1600×1600, never enlarged; WebP (JPEG where the
+        server lacks vips). With `v` equal to the photo's `thumb_version`,
+        the response may be cached for good. `thumbnail_pending` until made.
+      tags: [photos]
+      parameters:
+        - { name: size, in: query, schema: { type: string, enum: [s, l], default: s } }
+        - { name: v, in: query, schema: { type: integer } }
+      responses:
+        "200":
+          description: The thumbnail
+          content: { image/webp: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /albums:
+    get:
+      operationId: listAlbums
+      summary: Albums, most recently changed first
+      tags: [photos]
+      responses:
+        "200":
+          description: Albums
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [albums]
+                properties:
+                  albums: { type: array, items: { $ref: "#/components/schemas/Album" } }
+    post:
+      operationId: createAlbum
+      summary: Create an album
+      tags: [photos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, maxLength: 100 } } }
+      responses:
+        "201":
+          description: The album
+          content: { application/json: { schema: { $ref: "#/components/schemas/Album" } } }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /albums/{id}:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      operationId: getAlbum
+      summary: One album (its photos are `GET /photos?album=`)
+      tags: [photos]
+      responses:
+        "200":
+          description: The album
+          content: { application/json: { schema: { $ref: "#/components/schemas/Album" } } }
+        "404": { $ref: "#/components/responses/Error" }
+    patch:
+      operationId: updateAlbum
+      summary: Rename an album or choose its cover
+      tags: [photos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                name: { type: string, maxLength: 100 }
+                cover_id: { type: string, description: "A photo in the album; '' to go back to the newest." }
+      responses:
+        "200":
+          description: The album
+          content: { application/json: { schema: { $ref: "#/components/schemas/Album" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    delete:
+      operationId: deleteAlbum
+      summary: Delete an album (the photos stay)
+      tags: [photos]
+      responses:
+        "204": { description: Deleted. }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /albums/{id}/photos:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      operationId: addToAlbum
+      summary: Add photos to an album
+      tags: [photos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [ids], properties: { ids: { type: array, maxItems: 1000, items: { type: string, format: uuid } } } }
+      responses:
+        "200":
+          description: The album
+          content: { application/json: { schema: { $ref: "#/components/schemas/Album" } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /albums/{id}/photos/remove:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    post:
+      operationId: removeFromAlbum
+      summary: Take photos out of an album (the files stay)
+      tags: [photos]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [ids], properties: { ids: { type: array, maxItems: 1000, items: { type: string, format: uuid } } } }
+      responses:
+        "200":
+          description: The album
+          content: { application/json: { schema: { $ref: "#/components/schemas/Album" } } }
+        "404": { $ref: "#/components/responses/Error" }
+
   /usage:
     get:
       operationId: getUsage
@@ -1231,6 +1401,44 @@ components:
               text: { type: string }
               hit: { type: boolean }
 
+    Photo:
+      type: object
+      required: [id, path, name, kind, mime, size, version, taken_at, width, height, state, thumb_version]
+      properties:
+        id: { type: string, format: uuid, description: The file's node id. }
+        path: { type: string, example: 2026/12/IMG_0001.jpg, description: Relative to /Photos. }
+        name: { type: string }
+        kind: { type: string, enum: [image, video] }
+        mime: { type: string }
+        size: { type: integer, format: int64 }
+        version: { type: integer, format: int64 }
+        taken_at:
+          type: string
+          example: "2026-12-01T14:03:00"
+          description: |
+            With `Z`, an instant (a video's creation time or the file time);
+            without, a camera's wall-clock time with no zone, to show as is.
+        width: { type: integer, description: As displayed (rotation applied); 0 if unknown. }
+        height: { type: integer }
+        duration_ms: { type: integer, format: int64 }
+        camera: { type: string }
+        latitude: { type: number }
+        longitude: { type: number }
+        state: { type: string, enum: [pending, ready, failed] }
+        thumb_version: { type: integer, format: int64, description: 0 while there's no thumbnail. }
+        albums: { type: array, items: { type: string, format: uuid }, description: "Only from GET /photos/{id}." }
+
+    Album:
+      type: object
+      required: [id, name, count, cover_id, created_at, updated_at]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        count: { type: integer, description: Its photos still under /Photos. }
+        cover_id: { type: [string, "null"], format: uuid, description: The chosen cover, else the newest photo. }
+        created_at: { type: string, format: date-time }
+        updated_at: { type: string, format: date-time }
+
     TrashItem:
       allOf:
         - { $ref: "#/components/schemas/Node" }
@@ -1310,6 +1518,10 @@ components:
         | `note_too_large` | 413 | | `max_bytes` |
         | `invalid_title` | 400 | `title` | |
         | `invalid_notebook` | 400 | `notebook` | |
+        | `not_a_photo` | 404 | | |
+        | `thumbnail_pending` | 404 | | |
+        | `invalid_album_name` | 400 | `name` | `max` |
+        | `too_many_albums` | 400 | | `max` |
       enum:
         - bad_request
         - password_too_short
@@ -1364,6 +1576,10 @@ components:
         - note_too_large
         - invalid_title
         - invalid_notebook
+        - not_a_photo
+        - thumbnail_pending
+        - invalid_album_name
+        - too_many_albums
 
     Error:
       type: object

@@ -67,8 +67,8 @@ Clients:
 | API contract | **OpenAPI 3.1** in `api/openapi.yaml` | Single source of truth for web and mobile clients. Handlers are hand-written for now; `oapi-codegen` types and a generated Dart client come in once the API grows past auth. |
 | Resumable uploads | **tus 1.0** protocol (creation, termination, expiration), implemented in `internal/httpserver` + `internal/files` | Photo backup over flaky connections. Standard clients work. A small in-house implementation instead of `tusd`: it plugs straight into auth, quotas and version checks, and avoids tusd's cloud-storage dependency tree. |
 | WebDAV | `golang.org/x/net/webdav` | Existing desktop and mobile clients work without custom code. |
-| Images | **libvips** via `govips` (cgo), `libheif` for HEIC | Fastest, most memory-efficient thumbnailing. Lives in the photos package only. |
-| Video thumbnails | `ffmpeg` (optional external binary) | Only if installed. |
+| Images | **libvips**' `vipsthumbnail` (external program, with `libheif` for HEIC/AVIF), pure-Go fallback | Fast, memory-efficient thumbnails while the server stays one static pure-Go binary (no cgo): tests and builds need no C libraries. Without vips, JPEG/PNG/GIF/WebP/TIFF still get thumbnails. EXIF via `imagemeta` (pure Go, HEIC too). |
+| Video thumbnails | `ffmpeg` / `ffprobe` (optional external programs) | Poster frames and video size, length and date, only if installed. |
 | Web frontend | **SvelteKit** with `adapter-static`, TypeScript | Small bundles, no Node server in production. Built files embedded with `go:embed`. |
 | Mobile app | **Flutter** (Dart) | One codebase for iOS and Android. `photo_manager` + `workmanager` for background photo upload. |
 | Desktop client | **Go** sync daemon + **Wails** tray/window app (Svelte UI, system WebKitGTK) | Shares the language with the server; the UI reuses web components; no bundled browser. Linux first. |
@@ -104,9 +104,9 @@ KumoKeep/
 │       ├── files/            # (planned) storage, node index, WebDAV
 │       ├── sync/             # (planned) change journal, sync API
 │       ├── notes/            # Notes: Markdown index + full-text search over Notes/
-│       ├── photos/           # (planned) library over Photos/, thumbnails, EXIF
+│       ├── photos/           # Photos: index over Photos/, EXIF, thumbnails, albums
 │       ├── vault/            # (planned) Bitwarden-compatible API
-│       └── jobs/             # (planned) SQLite-backed job queue
+│       └── jobs/             # SQLite-backed background job queue
 ├── web/                      # SvelteKit app
 ├── mobile/                   # Flutter app
 ├── desktop/                  # Go module: github.com/andrei-soimu/KumoKeep/desktop
@@ -136,7 +136,7 @@ $KUMOKEEP_DATA_DIR/
 │   │   └── Photos/           #   photos: images and videos (the Photos app's folder)
 │   ├── .trash/<node-id>      # trashed files and folders, purged after 30 days
 │   └── .uploads/<upload-id>  # uploads in progress (same filesystem: atomic rename into place)
-└── cache/thumbnails/<user-uuid>/...
+└── cache/thumbnails/<user-uuid>/<node-id>/{s,l}.webp   # disposable, remade on demand
 ```
 
 - Paths use **user UUIDs, never usernames**, so renames don't move data and
@@ -378,16 +378,45 @@ into translated messages:
 
 ### Photos
 
-- A timeline and albums view over image and video files under `Photos/`.
-  A photo is a file; the photos feature adds an index on top. Albums are stored
-  in SQLite and reference files, so they don't duplicate data.
-- Mobile auto-upload via tus into `Photos/<year>/<month>/`, deduplicated by
-  content hash.
+- A timeline and albums view over image and video files under `Photos/`
+  (JPEG, PNG, GIF, WebP, HEIC/HEIF, AVIF, TIFF; MP4, MOV, WebM, MKV, 3GP,
+  AVI), recognised by extension. A photo is a file; the photos feature
+  (`internal/photos`) adds an index on top. Dot-folders are left out.
+- The index follows `/Photos` like the notes index follows `/Notes`: when
+  the change journal moved on, the subtree is listed and new or changed media
+  get a `photo` job. The files service's change events start this a moment
+  after every change (uploads, WebDAV, sync, rescans), and every read
+  catches up first, so the timeline never misses a file.
+- The `photo` job reads metadata (EXIF date taken, camera, GPS, size with
+  orientation applied; `ffprobe` for videos) and makes WebP thumbnails, 400
+  and 1600 px on the long side, never enlarged, with `vipsthumbnail`; video
+  posters come from `ffmpeg`. Without vips, a pure-Go fallback makes JPEG
+  thumbnails of JPEG/PNG/GIF/WebP/TIFF (EXIF orientation applied, at most 50
+  megapixels). Files that can't be read are marked `failed` and shown without
+  one (browsers show the original of common types).
+- External programs get the file as an inherited descriptor (`/dev/fd/3`),
+  opened through the user's `os.Root`: no user-chosen file name reaches
+  their argument parsing, and they run with a time limit and a minimal
+  environment.
+- Dates: EXIF times are the camera's wall clock with no zone, so they are
+  shown exactly as recorded; file times and video creation times are
+  instants, shown in the viewer's zone. The API marks the difference
+  (`taken_at` with or without `Z`). Photos without either use the file time.
+- Thumbnail URLs carry the thumbnail version, so browsers cache them for
+  good; they're served under a sandboxing CSP. The cache can be deleted at
+  any time: missing thumbnails are made again.
+- Albums are stored in SQLite and reference files by node id, so they don't
+  duplicate data and survive renames and moves; a photo moved out of
+  `/Photos` drops out of albums until it comes back. Covers are chosen or
+  the newest photo.
+- Web app: timeline grouped by month with infinite scroll, a viewer (arrow
+  keys, video playback, details, map link), multi-select (shift-click for a
+  range) to add to albums, remove or trash with undo, albums, and uploads
+  into `Photos/<year>/<month>/`.
 - The desktop client syncs `Photos/` **two-way** to a local folder, like any other
   folder. Thumbnails and the photo index are server-side only and never synced.
-- Background jobs extract EXIF (date taken, GPS, camera), generate thumbnails in
-  two sizes (WebP), and video poster frames if `ffmpeg` exists.
-- EXIF GPS data is stripped from shared photos by default.
+- Later: mobile auto-upload via tus into `Photos/<year>/<month>/`,
+  deduplicated by content hash; stripping EXIF GPS from shared photos.
 
 ### Password manager
 
@@ -743,9 +772,16 @@ without ever knowing the master password.
 
 ## Background jobs
 
-A small queue in SQLite (`jobs` table) with a pool of goroutines. Jobs are
-idempotent and retried with backoff. Used for thumbnails, EXIF, trash expiry,
-session cleanup and quota recalculation. No external scheduler.
+A small queue in SQLite (`jobs` table, `internal/jobs`) with a pool of
+goroutines (half the CPUs, 1 to 4). A job is a kind and a key, such as
+`photo` and a node id: at most one waits per key, and enqueueing it again
+just makes it due now (if it is running, it runs once more afterwards).
+Workers lease jobs for 10 minutes, so a crashed server's jobs run again.
+Failures are retried with exponential backoff (30 s up to 6 h) and dropped
+after 6 attempts; handlers can mark an error permanent, and a panic counts
+as one. Handlers are idempotent. No external scheduler. Used for photo
+metadata and thumbnails; periodic cleanups (sessions, uploads, trash,
+journal) still run from a simple hourly loop.
 
 ## Configuration
 
@@ -808,8 +844,13 @@ Environment variables (a config file may be added later):
      autosave and conflict copies.
    - *Later:* offline sync in the mobile app once it exists, pasting images
      into notes, links between notes.
-5. **Photos:** index over `Photos/`, jobs, thumbnails, timeline, albums,
-   mobile auto-upload.
+5. **Photos:**
+   - *Done:* job queue; index over `Photos/` with EXIF/ffprobe metadata;
+     WebP thumbnails via `vipsthumbnail` (Go fallback) and video posters via
+     `ffmpeg`; timeline and albums API; web timeline, viewer, selection,
+     albums and uploads. Docker image ships vips and ffmpeg.
+   - *Later:* mobile auto-upload with deduplication (with the mobile app),
+     stripping GPS from shared photos.
 6. **Vault:** Bitwarden-compatible API, in the order above.
 7. **Desktop client v2:** encrypted vault backups, restore and export.
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.

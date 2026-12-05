@@ -66,6 +66,10 @@ export type ErrorCode =
 	| 'note_too_large'
 	| 'invalid_title'
 	| 'invalid_notebook'
+	| 'not_a_photo'
+	| 'thumbnail_pending'
+	| 'invalid_album_name'
+	| 'too_many_albums'
 	| 'network' // client-side: the server couldn't be reached
 	| 'unknown'; // client-side: a code this client doesn't know yet
 
@@ -177,6 +181,39 @@ export type Note = {
 	version: number;
 	/** Search results only: the matching text, hits marked. */
 	match?: { text: string; hit?: boolean }[];
+};
+
+/** A photo or video under /Photos. */
+export type Photo = {
+	id: string;
+	path: string;
+	name: string;
+	kind: 'image' | 'video';
+	mime: string;
+	size: number;
+	version: number;
+	/** Wall-clock time taken, no time zone: "2026-12-01T14:03:00". */
+	taken_at: string;
+	width: number;
+	height: number;
+	duration_ms?: number;
+	camera?: string;
+	latitude?: number;
+	longitude?: number;
+	state: 'pending' | 'ready' | 'failed';
+	/** 0 while there's no thumbnail. */
+	thumb_version: number;
+	/** Single photo only: the albums it's in. */
+	albums?: string[];
+};
+
+export type Album = {
+	id: string;
+	name: string;
+	count: number;
+	cover_id: string | null;
+	created_at: string;
+	updated_at: string;
 };
 
 export type NotesOverview = {
@@ -321,6 +358,37 @@ export const api = {
 		},
 		/** An image the note links to, for the preview. */
 		attachmentUrl: (id: string, path: string) => `/api/v1/notes/${enc(id)}/attachment?path=${enc(path)}`
+	},
+
+	photos: {
+		timeline: (opts: { cursor?: string; album?: string; limit?: number } = {}) => {
+			const qs = new URLSearchParams(
+				Object.entries(opts)
+					.filter(([, v]) => v)
+					.map(([k, v]) => [k, String(v)])
+			);
+			return request<{ photos: Photo[]; next: string | null; processing: number }>(
+				'GET',
+				`/photos${qs.size ? `?${qs}` : ''}`
+			);
+		},
+		get: (id: string) => request<Photo>('GET', `/photos/${enc(id)}`),
+		uploadFolder: () => request<FileNode>('POST', '/photos/upload-folder'),
+		/** Thumbnail URL; versioned, so the browser can keep it. */
+		thumbnailUrl: (p: Photo, size: 's' | 'l') =>
+			`/api/v1/photos/${enc(p.id)}/thumbnail?size=${size}&v=${p.thumb_version}`
+	},
+
+	albums: {
+		list: () => request<{ albums: Album[] }>('GET', '/albums'),
+		get: (id: string) => request<Album>('GET', `/albums/${enc(id)}`),
+		create: (name: string) => request<Album>('POST', '/albums', { name }),
+		update: (id: string, changes: { name?: string; cover_id?: string }) =>
+			request<Album>('PATCH', `/albums/${enc(id)}`, changes),
+		remove: (id: string) => request<void>('DELETE', `/albums/${enc(id)}`),
+		addPhotos: (id: string, ids: string[]) => request<Album>('POST', `/albums/${enc(id)}/photos`, { ids }),
+		removePhotos: (id: string, ids: string[]) =>
+			request<Album>('POST', `/albums/${enc(id)}/photos/remove`, { ids })
 	},
 
 	trash: {

@@ -8,6 +8,21 @@ import (
 	"database/sql"
 )
 
+type Album struct {
+	ID          string
+	UserID      string
+	Name        string
+	CoverNodeID sql.NullString
+	CreatedAt   int64
+	UpdatedAt   int64
+}
+
+type AlbumItem struct {
+	AlbumID string
+	NodeID  string
+	AddedAt int64
+}
+
 type AppPassword struct {
 	ID         string
 	UserID     string
@@ -81,6 +96,19 @@ type Invite struct {
 	UsedBy    sql.NullString
 }
 
+type Job struct {
+	ID          int64
+	Kind        string
+	UserID      string
+	Key         string
+	RunAt       int64
+	LockedUntil sql.NullInt64
+	Attempts    int64
+	Gen         int64
+	LastError   string
+	CreatedAt   int64
+}
+
 type Node struct {
 	ID        string
 	UserID    string
@@ -127,6 +155,33 @@ type NotesFt struct {
 }
 
 type NotesIndex struct {
+	UserID string
+	Cursor int64
+	Format int64
+}
+
+type Photo struct {
+	NodeID       string
+	UserID       string
+	Path         string
+	Kind         string
+	Mime         string
+	Size         int64
+	Version      int64
+	TakenMs      int64
+	TakenLocal   int64
+	Width        int64
+	Height       int64
+	DurationMs   int64
+	Camera       string
+	Latitude     sql.NullFloat64
+	Longitude    sql.NullFloat64
+	State        string
+	ThumbFormat  string
+	ThumbVersion int64
+}
+
+type PhotosIndex struct {
 	UserID string
 	Cursor int64
 	Format int64

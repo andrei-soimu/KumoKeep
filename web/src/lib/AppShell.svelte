@@ -17,7 +17,7 @@
 		{ icon: 'link', label: m.nav_shares, href: '/shares' },
 		{ icon: 'trash', label: m.nav_trash, href: '/trash' },
 		{ icon: 'note', label: m.nav_notes, href: '/notes' },
-		{ icon: 'photo', label: m.nav_photos },
+		{ icon: 'photo', label: m.nav_photos, href: '/photos' },
 		{ icon: 'lock', label: m.nav_vault }
 	];
 	const current = (href: string) => (page.url.pathname.startsWith(href) ? 'page' : undefined);

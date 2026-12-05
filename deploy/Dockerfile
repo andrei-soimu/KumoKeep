@@ -16,10 +16,14 @@ COPY --from=web /src/web/build/ ./internal/web/dist/
 ARG VERSION=dev
 RUN CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=${VERSION}" -o /kumokeep ./cmd/kumokeep
 
-# Distroless: no shell, no package manager, runs as non-root.
-# Note: once photo thumbnails use libvips (cgo), this becomes a distroless/cc image with libvips copied in.
-FROM gcr.io/distroless/static-debian12:nonroot
+# The server is a static binary; the image adds the programs it runs for
+# photos: vipsthumbnail (libvips, with HEIC/AVIF via libheif) and ffmpeg for
+# video posters. Without them, photos still work with fewer formats.
+FROM alpine:3.22
+RUN apk add --no-cache vips-tools vips-heif ffmpeg ca-certificates \
+    && adduser -D -H -u 65532 nonroot
 COPY --from=server /kumokeep /kumokeep
+USER 65532:65532
 ENV KUMOKEEP_ADDR=0.0.0.0:8080 \
     KUMOKEEP_DATA_DIR=/data \
     KUMOKEEP_TRUST_PROXY=true

@@ -100,6 +100,10 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	note_too_large: (p) => m.error_note_too_large({ max: formatBytes(n(p.max_bytes, 8 << 20)) }),
 	invalid_title: () => m.error_invalid_title(),
 	invalid_notebook: () => m.error_invalid_notebook(),
+	not_a_photo: () => m.error_not_a_photo(),
+	thumbnail_pending: () => m.error_thumbnail_pending(),
+	invalid_album_name: (p) => m.error_invalid_album_name({ max: n(p.max, 100) }),
+	too_many_albums: (p) => m.error_too_many_albums({ max: n(p.max, 1000) }),
 	network: () => m.error_network(),
 	unknown: () => m.error_unknown()
 };
@@ -110,6 +114,15 @@ export function errorMessage(err: unknown): string {
 		return (errorMessages[err.code] ?? errorMessages.unknown)(err.params);
 	}
 	return errorMessages.unknown({});
+}
+
+/**
+ * When a photo was taken, and the zone to show it in. A camera's wall-clock
+ * time ("2026-11-20T17:00:00", no zone known) is shown exactly as recorded;
+ * an instant ("…Z") in the viewer's own zone.
+ */
+export function photoDate(takenAt: string): { date: Date; timeZone?: string } {
+	return takenAt.endsWith('Z') ? { date: new Date(takenAt) } : { date: new Date(takenAt + 'Z'), timeZone: 'UTC' };
 }
 
 /** A date like "29 Nov 2026" / "29 nov 2026". */

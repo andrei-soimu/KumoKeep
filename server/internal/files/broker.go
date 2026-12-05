@@ -7,9 +7,18 @@ import "sync"
 // from Changes. Slow listeners never block writers: each has a one-slot
 // buffer that always holds the latest cursor.
 type Broker struct {
-	mu     sync.Mutex
-	subs   map[string]map[chan int64]struct{}
-	closed bool
+	mu        sync.Mutex
+	subs      map[string]map[chan int64]struct{}
+	listeners []func(userID string)
+	closed    bool
+}
+
+// Listen calls fn (in its own goroutine) after every change to any user's
+// files, for server-side features that follow them (the photo index).
+func (b *Broker) Listen(fn func(userID string)) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.listeners = append(b.listeners, fn)
 }
 
 func NewBroker() *Broker {
@@ -44,6 +53,9 @@ func (b *Broker) Subscribe(userID string) (<-chan int64, func()) {
 func (b *Broker) Publish(userID string, cursor int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
+	for _, fn := range b.listeners {
+		go fn(userID)
+	}
 	for ch := range b.subs[userID] {
 		select {
 		case <-ch: // drop the stale cursor

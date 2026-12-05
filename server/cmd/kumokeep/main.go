@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"runtime"
 	"strings"
 	"syscall"
 	"time"
@@ -22,8 +23,10 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/db"
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
 	"github.com/andrei-soimu/KumoKeep/server/internal/httpserver"
+	"github.com/andrei-soimu/KumoKeep/server/internal/jobs"
 	"github.com/andrei-soimu/KumoKeep/server/internal/locale"
 	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
+	"github.com/andrei-soimu/KumoKeep/server/internal/photos"
 )
 
 var version = "dev"
@@ -67,12 +70,14 @@ func main() {
 
 // setup loads config, builds the logger, opens the database and runs migrations.
 type services struct {
-	cfg   *config.Config
-	log   *slog.Logger
-	auth  *auth.Service
-	files *files.Service
-	notes *notes.Service
-	close func()
+	cfg    *config.Config
+	log    *slog.Logger
+	auth   *auth.Service
+	files  *files.Service
+	notes  *notes.Service
+	jobs   *jobs.Queue
+	photos *photos.Service
+	close  func()
 }
 
 func setup(ctx context.Context, newLog func(*config.Config) *slog.Logger) (*services, error) {
@@ -95,10 +100,13 @@ func setup(ctx context.Context, newLog func(*config.Config) *slog.Logger) (*serv
 	}
 	filesSvc := files.NewService(database, cfg.DataDir, log)
 	filesSvc.MaxUploadBytes = cfg.MaxUploadBytes
+	queue := jobs.New(database, log)
 	return &services{
 		cfg: cfg, log: log, auth: auth.NewService(database, log), files: filesSvc,
-		notes: notes.NewService(database, filesSvc, log),
-		close: func() { database.Close() },
+		notes:  notes.NewService(database, filesSvc, log),
+		jobs:   queue,
+		photos: photos.NewService(database, filesSvc, queue, photos.FindTools(), cfg.DataDir, log),
+		close:  func() { database.Close() },
 	}, nil
 }
 
@@ -120,10 +128,18 @@ func serve() error {
 
 	go cleanupLoop(ctx, svc)
 	go rescanLoop(ctx, svc)
+	tools := photos.FindTools()
+	log.Info("photo tools", "vipsthumbnail", tools.Vips != "", "ffmpeg", tools.FFmpeg != "", "ffprobe", tools.FFprobe != "")
+	go svc.jobs.Run(ctx, max(1, min(4, runtime.NumCPU()/2)))
+	go func() {
+		if err := svc.photos.Start(ctx); err != nil && ctx.Err() == nil {
+			log.Error("photos: start failed", "err", err)
+		}
+	}()
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpserver.New(cfg, svc.auth, svc.files, svc.notes, log).Handler(),
+		Handler:           httpserver.New(cfg, svc.auth, svc.files, svc.notes, svc.photos, log).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,
