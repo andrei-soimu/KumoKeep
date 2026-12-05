@@ -70,6 +70,26 @@ jobs:
       - run: go build -tags production -o bin/kumokeep-desktop ./cmd/kumokeep-desktop
       - run: go run golang.org/x/vuln/cmd/govulncheck@latest -tags purego ./...
 
+  aur:
+    name: AUR package
+    runs-on: ubuntu-24.04
+    container: archlinux:base-devel
+    steps:
+      - run: pacman -Syu --noconfirm --needed git go nodejs npm gtk4 webkitgtk-6.0
+      - uses: actions/checkout@v4
+      - name: Build the -git packages from this commit
+        run: |
+          useradd -m builder
+          cp -r desktop/packaging/aur/kumokeep-client-git /home/builder/pkg
+          sed -i "s|^source=.*|source=(\"KumoKeep::git+file://$GITHUB_WORKSPACE\")|" /home/builder/pkg/PKGBUILD
+          chown -R builder /home/builder/pkg
+          su builder -c 'git config --global --add safe.directory "*" && cd ~/pkg && makepkg --noconfirm'
+      - name: .SRCINFO matches each PKGBUILD
+        run: |
+          for d in desktop/packaging/aur/*/; do
+            su builder -c "cd $PWD/$d && makepkg --printsrcinfo" | diff -u "$d/.SRCINFO" -
+          done
+
   web:
     name: Web
     runs-on: ubuntu-latest

@@ -1,4 +1,4 @@
-.PHONY: all web server desktop desktop-sync desktop-app desktop-ui desktop-icons generate test vet vuln i18n-check dev-server dev-web clean
+.PHONY: all web server desktop desktop-sync desktop-app desktop-ui desktop-icons aur-srcinfo generate test vet vuln i18n-check dev-server dev-web clean
 
 DIST := server/internal/web/dist
 BIN  := server/bin/kumokeep
@@ -35,6 +35,10 @@ desktop-ui:
 desktop-icons:
 	cd desktop/cmd/kumokeep-desktop/icons && for f in idle syncing paused alert off; do rsvg-convert -w 64 -h 64 $$f.svg -o $$f.png; done
 	rsvg-convert -w 256 -h 256 desktop/packaging/io.kumokeep.Desktop.svg -o desktop/cmd/kumokeep-desktop/icons/app.png
+
+## aur-srcinfo: regenerate the AUR .SRCINFO files after changing a PKGBUILD
+aur-srcinfo:
+	for d in desktop/packaging/aur/*/; do (cd $$d && makepkg --printsrcinfo > .SRCINFO); done
 
 ## generate: regenerate sqlc code from internal/db/{migrations,queries}
 generate:

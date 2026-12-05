@@ -1,0 +1,14 @@
+post_install() {
+  cat <<'MSG'
+==> Start syncing for your user, then sign in and choose folders:
+      systemctl --user enable --now kumokeep-sync
+      kumokeep-sync login https://your-server   (or open KumoKeep from the app menu)
+MSG
+}
+
+post_upgrade() {
+  cat <<'MSG'
+==> Restart the sync service to use the new version:
+      systemctl --user restart kumokeep-sync
+MSG
+}

@@ -46,6 +46,17 @@ and `kumokeep-desktop` is the tray icon and window. The tray app needs GTK 4
 and WebKitGTK 6.0 (`webkitgtk-6.0` on Arch, `libwebkitgtk-6.0-dev` to build on
 Debian/Ubuntu).
 
+On Arch, build the packages from `desktop/packaging/aur/` (`kumokeep-client`
+for a release, `kumokeep-client-git` for the latest commit). Install
+`kumokeep-sync` alone for a machine without a desktop.
+
+```bash
+cd desktop/packaging/aur/kumokeep-client-git && makepkg -si
+systemctl --user enable --now kumokeep-sync
+```
+
+From source:
+
 ```bash
 make desktop
 install -Dm755 desktop/bin/kumokeep-sync ~/.local/bin/kumokeep-sync

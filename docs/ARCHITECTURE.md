@@ -118,7 +118,7 @@ KumoKeep/
 │   ├── internal/api/         # API client (hand-written, follows api/openapi.yaml)
 │   ├── internal/login/       # browser sign-in (loopback + PKCE)
 │   ├── internal/…            # config, secrets (keyring), ignore, trash, i18n, testserver
-│   ├── packaging/            # systemd user unit, .desktop file, icon
+│   ├── packaging/            # systemd user unit, .desktop file, icon, AUR PKGBUILDs
 │   └── ui/                   # Svelte UI for the app's window (reuses web/src)
 ├── deploy/                   # Dockerfile, Caddyfile, example config
 └── docs/
@@ -686,10 +686,22 @@ without ever knowing the master password.
 
 ### Packaging
 
-- AUR package plus a release tarball with the systemd user unit, the
-  `io.kumokeep.Desktop.desktop` file and icon (`desktop/packaging/`). AppImage
-  later. The app id `io.kumokeep.Desktop` names the window (Wayland app id),
-  the `.desktop` file and the single-instance lock.
+- AUR (`desktop/packaging/aur/`): `kumokeep-client` builds a release tag,
+  `kumokeep-client-git` the latest commit. Each is a split package:
+  `kumokeep-sync` (daemon, CLI and systemd user unit; no GTK, so it fits a
+  headless machine) and `kumokeep-desktop` (tray app, `.desktop` file and
+  icon; depends on the same version of `kumokeep-sync`, GTK 4 and WebKitGTK
+  6.0). They follow the Arch Go guidelines (PIE, `-trimpath`, the system's
+  C flags for cgo) and run the unit tests in `check()`; the end-to-end tests
+  need the server's modules and stay in CI. Pacman can't enable user
+  services, so the install message says how. CI builds the -git package in
+  an Arch container on every push and checks that each `.SRCINFO` matches
+  its PKGBUILD (`make aur-srcinfo` regenerates them).
+- Releasing: tag `vX.Y.Z`, then in `kumokeep-client` set `pkgver`, run
+  `updpkgsums` and `make aur-srcinfo`, and push both folders to their AUR
+  repositories.
+- AppImage later. The app id `io.kumokeep.Desktop` names the window (Wayland
+  app id), the `.desktop` file and the single-instance lock.
 - Not Flatpak for now: its sandbox can't freely access arbitrary sync folders.
 - Paths follow XDG: config in `$XDG_CONFIG_HOME/kumokeep/`, state in
   `$XDG_STATE_HOME/kumokeep/`, data in `$XDG_DATA_HOME/kumokeep/`.
@@ -748,7 +760,7 @@ Environment variables (a config file may be added later):
      a public share page.
    - *Done:* rescans for files changed on disk outside KumoKeep (startup,
      interval, SIGHUP) and journal pruning with `410 cursor_expired`.
-3. **Linux desktop client v1:**
+3. **Linux desktop client v1:** *(done)*
    - *Done:* `kumokeep-sync` daemon and CLI: browser login (keyring, file
      fallback), two-way folder pairs (files, `Notes/`, `Photos/`) with nested
      pair exclusion, three-way sync with conflicts and rename detection,
@@ -760,7 +772,8 @@ Environment variables (a config file may be added later):
      device. `kumokeep-desktop` (Wails v3, GTK 4): tray with status and menu,
      window for sign-in, folders, held deletions, conflicts, activity and
      settings, notifications, start at login, English and Italian.
-   - *Next:* the AUR package.
+   - *Done:* AUR packages (release and -git, split into `kumokeep-sync` and
+     `kumokeep-desktop`), built in CI.
    Notes and photos already sync as plain folders at this point.
 4. **Notes:** Markdown index and FTS search, web editor, mobile offline sync.
 5. **Photos:** index over `Photos/`, jobs, thumbnails, timeline, albums,

@@ -1,0 +1,39 @@
+pkgbase = kumokeep-client-git
+	pkgdesc = KumoKeep Linux client: two-way folder sync with a KumoKeep server
+	pkgver = 0.0.0.r14.gc1537ae
+	pkgrel = 1
+	url = https://github.com/andrei-soimu/KumoKeep
+	arch = x86_64
+	arch = aarch64
+	license = AGPL-3.0-only
+	makedepends = go
+	makedepends = nodejs
+	makedepends = npm
+	makedepends = gtk4
+	makedepends = webkitgtk-6.0
+	makedepends = git
+	source = KumoKeep::git+https://github.com/andrei-soimu/KumoKeep.git
+	sha256sums = SKIP
+
+pkgname = kumokeep-sync-git
+	pkgdesc = KumoKeep sync daemon and CLI: two-way folder sync with a KumoKeep server (latest commit)
+	install = kumokeep-sync.install
+	depends = glibc
+	optdepends = gnome-keyring: keep the sign-in in a keyring (KWallet and other Secret Service providers work too)
+	optdepends = xdg-user-dirs: put the suggested photos folder in your Pictures folder
+	optdepends = xdg-utils: open the sign-in page from the CLI
+	provides = kumokeep-sync=0.0.0.r14.gc1537ae
+	conflicts = kumokeep-sync
+
+pkgname = kumokeep-desktop-git
+	pkgdesc = KumoKeep tray icon and window for the sync client (latest commit)
+	depends = kumokeep-sync=0.0.0.r14.gc1537ae
+	depends = gtk4
+	depends = webkitgtk-6.0
+	depends = libsoup3
+	depends = libx11
+	depends = glib2
+	depends = glibc
+	optdepends = xdg-desktop-portal: choose folders with your desktop's file picker
+	provides = kumokeep-desktop=0.0.0.r14.gc1537ae
+	conflicts = kumokeep-desktop

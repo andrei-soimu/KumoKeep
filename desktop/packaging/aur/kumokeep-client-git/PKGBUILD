@@ -1,0 +1,85 @@
+# Maintainer: Andrei Soimu
+#
+# KumoKeep's Linux client, built from the latest commit. Keep in step with
+# ../kumokeep-client/PKGBUILD (only the source, version and names differ).
+
+pkgbase=kumokeep-client-git
+pkgname=(kumokeep-sync-git kumokeep-desktop-git)
+pkgver=0.0.0.r14.gc1537ae
+pkgrel=1
+pkgdesc='KumoKeep Linux client: two-way folder sync with a KumoKeep server'
+arch=(x86_64 aarch64)
+url='https://github.com/andrei-soimu/KumoKeep'
+license=(AGPL-3.0-only)
+makedepends=(go nodejs npm gtk4 webkitgtk-6.0 git)
+source=("KumoKeep::git+$url.git")
+sha256sums=('SKIP')
+
+_src=KumoKeep
+
+pkgver() {
+  cd "$_src"
+  # Tags are vX.Y.Z; before the first one, count commits from 0.0.0.
+  local tag
+  if tag=$(git describe --long --tags --abbrev=7 --match 'v*' 2>/dev/null); then
+    sed 's/^v//;s/\([^-]*-g\)/r\1/;s/-/./g' <<<"$tag"
+  else
+    printf '0.0.0.r%s.g%s\n' "$(git rev-list --count HEAD)" "$(git rev-parse --short=7 HEAD)"
+  fi
+}
+
+prepare() {
+  cd "$_src/desktop"
+  go mod download -x
+  cd ui
+  npm ci --cache "$srcdir/npm-cache" --no-audit --no-fund
+}
+
+build() {
+  cd "$_src/desktop"
+  export CGO_CPPFLAGS="$CPPFLAGS" CGO_CFLAGS="$CFLAGS" CGO_CXXFLAGS="$CXXFLAGS" CGO_LDFLAGS="$LDFLAGS"
+  export GOFLAGS="-buildmode=pie -trimpath -mod=readonly -modcacherw"
+  local ldflags="-linkmode=external -X main.version=$pkgver"
+
+  (cd ui && npm run build)
+  go build -ldflags "$ldflags" -o bin/kumokeep-sync ./cmd/kumokeep-sync
+  go build -tags production -ldflags "$ldflags" -o bin/kumokeep-desktop ./cmd/kumokeep-desktop
+}
+
+check() {
+  cd "$_src/desktop"
+  # The end-to-end tests start a real server built from ../server, which
+  # needs its own modules: only the unit tests run here.
+  go test -tags purego ./internal/i18n ./internal/ignore ./internal/trash ./cmd/kumokeep-desktop
+}
+
+package_kumokeep-sync-git() {
+  pkgdesc='KumoKeep sync daemon and CLI: two-way folder sync with a KumoKeep server (latest commit)'
+  depends=(glibc)
+  provides=("kumokeep-sync=$pkgver")
+  conflicts=(kumokeep-sync)
+  optdepends=(
+    'gnome-keyring: keep the sign-in in a keyring (KWallet and other Secret Service providers work too)'
+    'xdg-user-dirs: put the suggested photos folder in your Pictures folder'
+    'xdg-utils: open the sign-in page from the CLI'
+  )
+  install=kumokeep-sync.install
+
+  cd "$_src/desktop"
+  install -Dm755 bin/kumokeep-sync -t "$pkgdir/usr/bin"
+  sed 's|%h/.local/bin/kumokeep-sync|/usr/bin/kumokeep-sync|' packaging/kumokeep-sync.service |
+    install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/kumokeep-sync.service"
+}
+
+package_kumokeep-desktop-git() {
+  pkgdesc='KumoKeep tray icon and window for the sync client (latest commit)'
+  depends=("kumokeep-sync=$pkgver" gtk4 webkitgtk-6.0 libsoup3 libx11 glib2 glibc)
+  provides=("kumokeep-desktop=$pkgver")
+  conflicts=(kumokeep-desktop)
+  optdepends=('xdg-desktop-portal: choose folders with your desktop'"'"'s file picker')
+
+  cd "$_src/desktop"
+  install -Dm755 bin/kumokeep-desktop -t "$pkgdir/usr/bin"
+  install -Dm644 packaging/io.kumokeep.Desktop.desktop -t "$pkgdir/usr/share/applications"
+  install -Dm644 packaging/io.kumokeep.Desktop.svg -t "$pkgdir/usr/share/icons/hicolor/scalable/apps"
+}
