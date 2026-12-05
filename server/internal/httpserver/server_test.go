@@ -18,6 +18,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/config"
 	"github.com/andrei-soimu/KumoKeep/server/internal/db"
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
+	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
 )
 
 type testEnv struct {
@@ -47,7 +48,7 @@ func newTestEnv(t *testing.T) *testEnv {
 	srv.Start()
 	t.Cleanup(srv.Close)
 	cfg.BaseURL, _ = url.Parse(srv.URL)
-	srv.Config.Handler = New(cfg, authSvc, filesSvc, log).Handler()
+	srv.Config.Handler = New(cfg, authSvc, filesSvc, notes.NewService(database, filesSvc, log), log).Handler()
 
 	jar, _ := cookiejar.New(nil)
 	return &testEnv{db: database, srv: srv, client: &http.Client{Jar: jar}, auth: authSvc}

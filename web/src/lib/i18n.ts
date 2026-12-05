@@ -96,6 +96,10 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	invalid_share_password: (p) => m.error_invalid_share_password({ min: n(p.min, 6) }),
 	invalid_expiry: () => m.error_invalid_expiry(),
 	too_many_shares: (p) => m.error_too_many_shares({ max: n(p.max, 1000) }),
+	not_a_note: () => m.error_not_a_note(),
+	note_too_large: (p) => m.error_note_too_large({ max: formatBytes(n(p.max_bytes, 8 << 20)) }),
+	invalid_title: () => m.error_invalid_title(),
+	invalid_notebook: () => m.error_invalid_notebook(),
 	network: () => m.error_network(),
 	unknown: () => m.error_unknown()
 };

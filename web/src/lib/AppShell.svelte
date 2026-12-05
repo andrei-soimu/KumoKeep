@@ -16,7 +16,7 @@
 		{ icon: 'folder', label: m.nav_files, href: '/files' },
 		{ icon: 'link', label: m.nav_shares, href: '/shares' },
 		{ icon: 'trash', label: m.nav_trash, href: '/trash' },
-		{ icon: 'note', label: m.nav_notes },
+		{ icon: 'note', label: m.nav_notes, href: '/notes' },
 		{ icon: 'photo', label: m.nav_photos },
 		{ icon: 'lock', label: m.nav_vault }
 	];

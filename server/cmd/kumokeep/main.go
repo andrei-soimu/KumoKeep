@@ -23,6 +23,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
 	"github.com/andrei-soimu/KumoKeep/server/internal/httpserver"
 	"github.com/andrei-soimu/KumoKeep/server/internal/locale"
+	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
 )
 
 var version = "dev"
@@ -70,6 +71,7 @@ type services struct {
 	log   *slog.Logger
 	auth  *auth.Service
 	files *files.Service
+	notes *notes.Service
 	close func()
 }
 
@@ -95,6 +97,7 @@ func setup(ctx context.Context, newLog func(*config.Config) *slog.Logger) (*serv
 	filesSvc.MaxUploadBytes = cfg.MaxUploadBytes
 	return &services{
 		cfg: cfg, log: log, auth: auth.NewService(database, log), files: filesSvc,
+		notes: notes.NewService(database, filesSvc, log),
 		close: func() { database.Close() },
 	}, nil
 }
@@ -120,7 +123,7 @@ func serve() error {
 
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           httpserver.New(cfg, svc.auth, svc.files, log).Handler(),
+		Handler:           httpserver.New(cfg, svc.auth, svc.files, svc.notes, log).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		IdleTimeout:       120 * time.Second,
 		MaxHeaderBytes:    64 << 10,

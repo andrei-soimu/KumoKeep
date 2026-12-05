@@ -109,3 +109,20 @@ func detachTrashed(ctx context.Context, db store.DBTX, userID, id, rootID string
 		id, userID, userID, rootID, userID)
 	return err
 }
+
+// Subtree returns every live node under start (start included), with paths.
+func (s *Service) Subtree(ctx context.Context, userID string, start Node) ([]Node, error) {
+	var out []Node
+	after := ""
+	for {
+		page, err := listSubtree(ctx, s.db, userID, start, after, 1000)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, page...)
+		if len(page) < 1000 {
+			return out, nil
+		}
+		after = page[len(page)-1].ID
+	}
+}

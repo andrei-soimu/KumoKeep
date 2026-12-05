@@ -62,6 +62,10 @@ export type ErrorCode =
 	| 'invalid_share_password'
 	| 'invalid_expiry'
 	| 'too_many_shares'
+	| 'not_a_note'
+	| 'note_too_large'
+	| 'invalid_title'
+	| 'invalid_notebook'
 	| 'network' // client-side: the server couldn't be reached
 	| 'unknown'; // client-side: a code this client doesn't know yet
 
@@ -159,6 +163,29 @@ export type PublicShareInfo = {
 };
 
 export type Usage = { used_bytes: number; quota_bytes: number | null };
+
+/** A note: a Markdown file under /Notes. Paths are relative to /Notes. */
+export type Note = {
+	id: string;
+	path: string;
+	notebook: string;
+	title: string;
+	tags: string[];
+	snippet: string;
+	size: number;
+	mtime_ms: number;
+	version: number;
+	/** Search results only: the matching text, hits marked. */
+	match?: { text: string; hit?: boolean }[];
+};
+
+export type NotesOverview = {
+	/** The Notes folder, null until the first note or notebook. */
+	folder_id: string | null;
+	total: number;
+	notebooks: { path: string; count: number }[];
+	tags: { name: string; count: number }[];
+};
 
 export class ApiError extends Error {
 	constructor(
@@ -264,6 +291,36 @@ export const api = {
 			),
 		contentUrl: (token: string, path: string, access = '') =>
 			`/api/v1/public/shares/${enc(token)}/content?path=${enc(path)}${access ? `&access=${enc(access)}` : ''}`
+	},
+
+	notes: {
+		list: (opts: { q?: string; notebook?: string; tag?: string } = {}) => {
+			const qs = new URLSearchParams(Object.entries(opts).filter(([, v]) => v) as [string, string][]);
+			return request<{ notes: Note[] }>('GET', `/notes${qs.size ? `?${qs}` : ''}`);
+		},
+		overview: () => request<NotesOverview>('GET', '/notes/overview'),
+		create: (title: string, notebook = '', content = '') =>
+			request<Note>('POST', '/notes', { title, notebook, content }),
+		createNotebook: (path: string) => request<{ path: string }>('POST', '/notes/notebooks', { path }),
+		get: (id: string) => request<{ note: Note; content: string }>('GET', `/notes/${enc(id)}`),
+		/** Saves the Markdown if the note is still at version; else version_conflict. */
+		save: async (id: string, content: string, version: number): Promise<Note> => {
+			let res: Response;
+			try {
+				res = await fetch(`/api/v1/notes/${enc(id)}/content`, {
+					method: 'PUT',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': 'text/markdown; charset=utf-8', ...ifMatch(version) },
+					body: content
+				});
+			} catch {
+				throw new ApiError(0, 'network');
+			}
+			if (!res.ok) throw await errorFromResponse(res);
+			return res.json();
+		},
+		/** An image the note links to, for the preview. */
+		attachmentUrl: (id: string, path: string) => `/api/v1/notes/${enc(id)}/attachment?path=${enc(path)}`
 	},
 
 	trash: {

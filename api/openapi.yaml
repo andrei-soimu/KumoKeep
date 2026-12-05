@@ -696,6 +696,188 @@ paths:
         "204": { description: Deleted permanently. }
         "404": { $ref: "#/components/responses/Error" }
 
+  /notes:
+    get:
+      operationId: listNotes
+      summary: List or search notes
+      description: |
+        Notes are Markdown files (`.md`, `.markdown`) under `/Notes`, outside
+        folders whose names start with `.`. Without `q`, the most recently
+        changed first. With `q`, notes containing every word (as a word or
+        the start of one, accents ignored), best matches first, each with
+        `match`: the matching text, hits marked. The index follows changes
+        made any way (web, WebDAV, sync clients, the disk).
+      tags: [notes]
+      parameters:
+        - { name: q, in: query, schema: { type: string }, description: Words to search for. }
+        - { name: notebook, in: query, schema: { type: string }, description: 'A folder under /Notes, e.g. `Work/2026`; includes its subfolders.' }
+        - { name: tag, in: query, schema: { type: string }, description: A tag from front matter (any case). }
+      responses:
+        "200":
+          description: Notes (at most 2000; 100 for a search)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [notes]
+                properties:
+                  notes: { type: array, items: { $ref: "#/components/schemas/Note" } }
+    post:
+      operationId: createNote
+      summary: Create a note
+      description: |
+        Writes `<title>.md` in the notebook (created if needed, `/Notes` too);
+        `" 2"`, `" 3"`… are added if the name is taken. `/` in the title
+        becomes `-`.
+      tags: [notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [title]
+              properties:
+                title: { type: string, maxLength: 200 }
+                notebook: { type: string, description: "'' for the top of /Notes." }
+                content: { type: string, description: Markdown. }
+      responses:
+        "201":
+          description: The note. The ETag header is its quoted version.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Note" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+
+  /notes/overview:
+    get:
+      operationId: notesOverview
+      summary: Notebooks and tags
+      tags: [notes]
+      responses:
+        "200":
+          description: Overview
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [folder_id, total, notebooks, tags]
+                properties:
+                  folder_id: { type: [string, "null"], format: uuid, description: The /Notes folder; null until it exists. }
+                  total: { type: integer }
+                  notebooks:
+                    type: array
+                    description: Every folder under /Notes (empty ones too), except `attachments` folders.
+                    items:
+                      type: object
+                      required: [path, count]
+                      properties:
+                        path: { type: string, example: Work/2026 }
+                        count: { type: integer, description: Notes directly in it. }
+                  tags:
+                    type: array
+                    description: Most used first, at most 200.
+                    items:
+                      type: object
+                      required: [name, count]
+                      properties:
+                        name: { type: string }
+                        count: { type: integer }
+
+  /notes/notebooks:
+    post:
+      operationId: createNotebook
+      summary: Create a notebook (a folder under /Notes)
+      tags: [notes]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [path]
+              properties:
+                path: { type: string, example: Work/2026 }
+      responses:
+        "201":
+          description: Created, or already there.
+          content:
+            application/json:
+              schema: { type: object, required: [path], properties: { path: { type: string } } }
+        "400": { $ref: "#/components/responses/Error" }
+
+  /notes/{id}:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: getNote
+      summary: A note and its Markdown
+      description: Rename, move and delete notes with the files API (`PATCH`/`DELETE /files/{id}`).
+      tags: [notes]
+      responses:
+        "200":
+          description: The note. The ETag header is its quoted version.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [note, content]
+                properties:
+                  note: { $ref: "#/components/schemas/Note" }
+                  content: { type: string }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+
+  /notes/{id}/content:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    put:
+      operationId: saveNote
+      summary: Save a note's Markdown
+      description: |
+        Replaces the whole text if the note is still at the version in
+        `If-Match` (required); otherwise `version_conflict` with the current
+        version, and nothing is written. Clients then keep both versions
+        (e.g. save theirs as a new note) rather than overwrite.
+      tags: [notes]
+      parameters:
+        - in: header
+          name: If-Match
+          required: true
+          schema: { type: string, example: '"3"' }
+      requestBody:
+        required: true
+        content:
+          text/markdown: { schema: { type: string, maxLength: 8388608 } }
+          text/plain: { schema: { type: string } }
+      responses:
+        "200":
+          description: Saved. The ETag header is the new version.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Note" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+
+  /notes/{id}/attachment:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    get:
+      operationId: noteAttachment
+      summary: An image the note links to
+      description: |
+        For previews. `path` is the link as written in the note: relative to
+        the note (`attachments/a.png`, `../a.png`) or to `/Notes` when it
+        starts with `/`. Only PNG, JPEG, GIF, WebP and AVIF inside `/Notes`;
+        served inline with a sandboxing CSP.
+      tags: [notes]
+      parameters:
+        - { name: path, in: query, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The image
+          content: { image/*: { schema: { type: string, format: binary } } }
+        "404": { $ref: "#/components/responses/Error" }
+
   /usage:
     get:
       operationId: getUsage
@@ -1026,6 +1208,29 @@ components:
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 
+    Note:
+      type: object
+      required: [id, path, notebook, title, tags, snippet, size, mtime_ms, version]
+      properties:
+        id: { type: string, format: uuid, description: The file's node id. }
+        path: { type: string, example: Work/2026/Ideas.md, description: Relative to /Notes. }
+        notebook: { type: string, example: Work/2026, description: "Its folder; '' at the top of /Notes." }
+        title: { type: string, description: Front matter `title`, else the file name without the extension. }
+        tags: { type: array, items: { type: string }, description: Front matter `tags`. }
+        snippet: { type: string, description: The start of the text as plain text. }
+        size: { type: integer, format: int64 }
+        mtime_ms: { type: integer, format: int64 }
+        version: { type: integer, format: int64 }
+        match:
+          type: array
+          description: Searches only.
+          items:
+            type: object
+            required: [text]
+            properties:
+              text: { type: string }
+              hit: { type: boolean }
+
     TrashItem:
       allOf:
         - { $ref: "#/components/schemas/Node" }
@@ -1101,6 +1306,10 @@ components:
         | `share_password_required` | 401 | | |
         | `wrong_share_password` | 403 | | |
         | `share_expired` | 410 | | |
+        | `not_a_note` | 400 | | |
+        | `note_too_large` | 413 | | `max_bytes` |
+        | `invalid_title` | 400 | `title` | |
+        | `invalid_notebook` | 400 | `notebook` | |
       enum:
         - bad_request
         - password_too_short
@@ -1151,6 +1360,10 @@ components:
         - share_password_required
         - wrong_share_password
         - share_expired
+        - not_a_note
+        - note_too_large
+        - invalid_title
+        - invalid_notebook
 
     Error:
       type: object

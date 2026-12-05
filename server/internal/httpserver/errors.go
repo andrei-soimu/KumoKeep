@@ -26,6 +26,7 @@ var statusByCode = map[string]int{
 	"cursor_expired":          http.StatusGone,
 	"share_password_required": http.StatusUnauthorized,
 	"wrong_share_password":    http.StatusForbidden,
+	"note_too_large":          http.StatusRequestEntityTooLarge,
 }
 
 // fail writes the response for err: a translatable error with its status, or

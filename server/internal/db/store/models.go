@@ -97,6 +97,41 @@ type Node struct {
 	TrashedAt sql.NullInt64
 }
 
+type Note struct {
+	NodeID   string
+	UserID   string
+	Path     string
+	Notebook string
+	Title    string
+	Snippet  string
+	Size     int64
+	MtimeMs  int64
+	Version  int64
+}
+
+type NoteFolder struct {
+	UserID string
+	Path   string
+}
+
+type NoteTag struct {
+	NodeID string
+	UserID string
+	Tag    string
+}
+
+type NotesFt struct {
+	Title string
+	Tags  string
+	Body  string
+}
+
+type NotesIndex struct {
+	UserID string
+	Cursor int64
+	Format int64
+}
+
 type Session struct {
 	TokenHash  []byte
 	UserID     string

@@ -1,0 +1,1046 @@
+<script lang="ts">
+	import { beforeNavigate, goto } from '$app/navigation';
+	import { page } from '$app/state';
+	import { tick } from 'svelte';
+	import {
+		api,
+		ApiError,
+		errorMessage,
+		formatRelative,
+		getLocale,
+		Icon,
+		m,
+		type Note,
+		renderNote,
+		type NotesOverview
+	} from '#lib';
+
+	// The URL holds what is shown: ?note=<id>&notebook=Work&tag=x&q=words
+	const params = $derived(page.url.searchParams);
+	const openId = $derived(params.get('note') ?? '');
+	const notebook = $derived(params.get('notebook') ?? '');
+	const tag = $derived(params.get('tag') ?? '');
+
+	let overview = $state<NotesOverview | null>(null);
+	let notes = $state<Note[]>([]);
+	let loading = $state(true);
+	let error = $state('');
+	let query = $state(page.url.searchParams.get('q') ?? '');
+	let toast = $state<{ text: string; undo?: () => void } | null>(null);
+	let toastTimer: ReturnType<typeof setTimeout> | undefined;
+
+	let creatingNotebook = $state(false);
+	let creatingNote = $state(false);
+	let notebookName = $state('');
+
+	// The open note. `saved` is the text the server has at current.version.
+	let current = $state<Note | null>(null);
+	let text = $state('');
+	let saved = $state('');
+	let saving = $state(false);
+	let conflict = $state(false);
+	let noteError = $state('');
+	let mode = $state<'write' | 'preview'>('write');
+	let titleValue = $state('');
+	let titleInput: HTMLInputElement | undefined = $state();
+	let editor: HTMLTextAreaElement | undefined = $state();
+	let saveTimer: ReturnType<typeof setTimeout> | undefined;
+	let saveRun: Promise<void> | null = null;
+
+	const dirty = $derived(current !== null && text !== saved);
+	const status = $derived(saving ? m.notes_saving() : dirty ? m.notes_unsaved() : m.notes_saved());
+
+	function setParams(changes: Record<string, string>) {
+		const p = new URLSearchParams(page.url.searchParams.toString());
+		for (const [k, v] of Object.entries(changes)) {
+			if (v) p.set(k, v);
+			else p.delete(k);
+		}
+		const qs = p.toString();
+		return goto(qs ? `?${qs}` : page.url.pathname, { replace: true, reset: false });
+	}
+
+	function showToast(t: string, undo?: () => void) {
+		clearTimeout(toastTimer);
+		toast = { text: t, undo };
+		toastTimer = setTimeout(() => (toast = null), 6000);
+	}
+
+	// ---- List and filters ----
+
+	let listSeq = 0;
+	async function loadList(quiet = false) {
+		const seq = ++listSeq;
+		if (!quiet) loading = true;
+		try {
+			const [ov, res] = await Promise.all([
+				api.notes.overview(),
+				api.notes.list({ q: query.trim(), notebook, tag })
+			]);
+			if (seq !== listSeq) return;
+			overview = ov;
+			notes = res.notes;
+			error = '';
+		} catch (err) {
+			if (seq === listSeq) error = errorMessage(err);
+		} finally {
+			if (seq === listSeq) loading = false;
+		}
+	}
+
+	$effect(() => {
+		// Re-read when the filters change.
+		void notebook;
+		void tag;
+		loadList();
+	});
+
+	let searchTimer: ReturnType<typeof setTimeout> | undefined;
+	function onSearch() {
+		clearTimeout(searchTimer);
+		searchTimer = setTimeout(() => {
+			setParams({ q: query.trim() });
+			loadList(true);
+		}, 250);
+	}
+
+	const notebookTree = $derived(
+		(overview?.notebooks ?? []).map((nb) => {
+			const parts = nb.path.split('/');
+			return { ...nb, name: parts[parts.length - 1], depth: Math.min(parts.length - 1, 4) };
+		})
+	);
+
+	async function createNotebook(e: SubmitEvent) {
+		e.preventDefault();
+		const name = notebookName.trim();
+		if (!name) return;
+		try {
+			const res = await api.notes.createNotebook(notebook ? `${notebook}/${name}` : name);
+			creatingNotebook = false;
+			notebookName = '';
+			await setParams({ notebook: res.path, tag: '' });
+		} catch (err) {
+			error = errorMessage(err);
+		}
+	}
+
+	// ---- The open note ----
+
+	$effect(() => {
+		const id = openId;
+		if (id && id !== current?.id) openNote(id);
+		if (!id && current) closeNote();
+	});
+
+	async function openNote(id: string) {
+		await flush();
+		noteError = '';
+		conflict = false;
+		try {
+			const res = await api.notes.get(id);
+			if (openId !== id) return;
+			current = res.note;
+			text = saved = res.content;
+			titleValue = res.note.title;
+		} catch (err) {
+			current = null;
+			noteError = errorMessage(err);
+		}
+	}
+
+	async function closeNote() {
+		await flush();
+		current = null;
+		text = saved = '';
+	}
+
+	function onInput() {
+		clearTimeout(saveTimer);
+		saveTimer = setTimeout(save, 800);
+	}
+
+	// save writes the editor's text if it changed; one save runs at a time.
+	async function save() {
+		clearTimeout(saveTimer);
+		if (saveRun) {
+			await saveRun;
+		}
+		if (!current || conflict || text === saved) return;
+		const note = current;
+		const snapshot = text;
+		saving = true;
+		saveRun = (async () => {
+			try {
+				const updated = await api.notes.save(note.id, snapshot, note.version);
+				if (current?.id === note.id) {
+					current = { ...updated };
+					saved = snapshot;
+					noteError = '';
+				}
+				refreshSoon();
+			} catch (err) {
+				if (err instanceof ApiError && err.code === 'version_conflict') {
+					conflict = true;
+				} else {
+					noteError = errorMessage(err);
+				}
+			} finally {
+				saving = false;
+				saveRun = null;
+			}
+		})();
+		await saveRun;
+		if (current?.id === note.id && text !== saved && !conflict) onInput(); // typed meanwhile
+	}
+
+	/** Saves now if needed; used before anything that leaves the note. */
+	async function flush() {
+		if (dirty || saveRun) await save();
+	}
+
+	let refreshTimer: ReturnType<typeof setTimeout> | undefined;
+	function refreshSoon() {
+		clearTimeout(refreshTimer);
+		refreshTimer = setTimeout(() => loadList(true), 600);
+	}
+
+	function conflictTitle(title: string) {
+		const d = new Date();
+		const pad = (n: number) => String(n).padStart(2, '0');
+		const date = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}.${pad(d.getMinutes())}`;
+		return m.notes_conflict_copy({ title, date });
+	}
+
+	// Keep both: our text becomes a new note next to it, and the editor shows
+	// the other version.
+	async function keepBoth() {
+		if (!current) return;
+		try {
+			const copy = await api.notes.create(conflictTitle(current.title), current.notebook, text);
+			showToast(m.notes_conflict_kept({ title: copy.title }));
+			await reload();
+		} catch (err) {
+			noteError = errorMessage(err);
+		}
+	}
+
+	async function reload() {
+		if (!current) return;
+		const res = await api.notes.get(current.id);
+		current = res.note;
+		text = saved = res.content;
+		titleValue = res.note.title;
+		conflict = false;
+		loadList(true);
+	}
+
+	function extOf(path: string) {
+		const i = path.lastIndexOf('.');
+		return i > path.lastIndexOf('/') ? path.slice(i) : '.md';
+	}
+
+	async function rename() {
+		const title = titleValue.trim();
+		if (!current || !title || title === current.title) {
+			if (current) titleValue = current.title;
+			return;
+		}
+		await flush();
+		try {
+			const moved = await api.files.move(current.id, { name: title + extOf(current.path) }, current.version);
+			const path = current.notebook ? `${current.notebook}/${moved.name}` : moved.name;
+			current = { ...current, title, path, version: moved.version };
+			loadList(true);
+		} catch (err) {
+			titleValue = current.title;
+			noteError = errorMessage(err);
+		}
+	}
+
+	async function moveTo(target: string) {
+		if (!current || target === current.notebook) return;
+		await flush();
+		try {
+			const folder = await api.files.resolve(target ? `/Notes/${target}` : '/Notes');
+			const moved = await api.files.move(current.id, { parent_id: folder.id }, current.version);
+			current = {
+				...current,
+				notebook: target,
+				path: target ? `${target}/${moved.name}` : moved.name,
+				version: moved.version
+			};
+			loadList(true);
+		} catch (err) {
+			noteError = errorMessage(err);
+		}
+	}
+
+	async function deleteNote() {
+		if (!current) return;
+		await flush();
+		const note = current;
+		try {
+			await api.files.trash(note.id, note.version);
+			current = null;
+			text = saved = '';
+			await setParams({ note: '' });
+			loadList(true);
+			showToast(m.notes_deleted(), async () => {
+				toast = null;
+				try {
+					await api.trash.restore(note.id);
+					await setParams({ note: note.id });
+					loadList(true);
+				} catch (err) {
+					error = errorMessage(err);
+				}
+			});
+		} catch (err) {
+			noteError = errorMessage(err);
+		}
+	}
+
+	async function newNote() {
+		if (creatingNote) return; // typing before it opens mustn't make another
+		creatingNote = true;
+		try {
+			await flush();
+			const note = await api.notes.create(m.notes_untitled(), notebook);
+			// Open it directly (no reload), so the title stays selected.
+			current = note;
+			text = saved = '';
+			titleValue = note.title;
+			conflict = false;
+			noteError = '';
+			mode = 'write';
+			query = '';
+			await setParams({ note: note.id, q: '' });
+			loadList(true);
+			await tick();
+			titleInput?.focus();
+			titleInput?.select();
+		} catch (err) {
+			error = errorMessage(err);
+		} finally {
+			creatingNote = false;
+		}
+	}
+
+	function onKeydown(e: KeyboardEvent) {
+		if ((e.ctrlKey || e.metaKey) && e.key === 's') {
+			e.preventDefault();
+			save();
+		}
+	}
+
+	// Live updates: another device or tab changed something.
+	$effect(() => {
+		const events = new EventSource('/api/v1/sync/events');
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		events.addEventListener('change', () => {
+			clearTimeout(timer);
+			timer = setTimeout(async () => {
+				loadList(true);
+				// Show a newer version of the open note, unless we're editing it
+				// (then saving reports the conflict).
+				if (!current || dirty || saving) return;
+				try {
+					const res = await api.notes.get(current.id);
+					if (current?.id === res.note.id && res.note.version !== current.version && !dirty) {
+						current = res.note;
+						text = saved = res.content;
+						titleValue = res.note.title;
+					}
+				} catch {
+					/* gone: the list shows it */
+				}
+			}, 400);
+		});
+		return () => {
+			clearTimeout(timer);
+			events.close();
+		};
+	});
+
+	beforeNavigate(({ willUnload, cancel }) => {
+		if (!dirty) return;
+		if (willUnload) {
+			cancel(); // the browser asks whether to leave
+			return;
+		}
+		save();
+	});
+
+	const collator = $derived(new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' }));
+	const notebookOptions = $derived(
+		[...(overview?.notebooks ?? []).map((n) => n.path)].sort((a, b) => collator.compare(a, b))
+	);
+	const preview = $derived(current && mode === 'preview' ? renderNote(text, current.id) : '');
+	const when = (ms: number) => formatRelative(new Date(ms).toISOString());
+</script>
+
+<svelte:window onkeydown={onKeydown} />
+
+<div class="notes" class:has-note={!!openId}>
+	<aside class="filters" aria-label={m.notes_notebooks()}>
+		<button
+			type="button"
+			class="filter"
+			class:active={!notebook && !tag}
+			onclick={() => setParams({ notebook: '', tag: '' })}
+		>
+			<Icon name="note" size={16} /><span class="label">{m.notes_all()}</span>
+			{#if overview}<span class="count">{overview.total}</span>{/if}
+		</button>
+
+		<div class="group-head">
+			<h2>{m.notes_notebooks()}</h2>
+			<button
+				type="button"
+				class="icon-btn small"
+				title={m.notes_new_notebook()}
+				aria-label={m.notes_new_notebook()}
+				onclick={() => (creatingNotebook = !creatingNotebook)}><Icon name="plus" size={16} /></button
+			>
+		</div>
+		{#if creatingNotebook}
+			<form class="nb-form" onsubmit={createNotebook}>
+				<!-- svelte-ignore a11y_autofocus -->
+				<input class="input small" bind:value={notebookName} placeholder={m.notes_notebook_name()} aria-label={m.notes_notebook_name()} autofocus />
+				<div class="row">
+					<button class="btn btn-primary small" type="submit">{m.notes_create()}</button>
+					<button class="btn btn-ghost small" type="button" onclick={() => (creatingNotebook = false)}>{m.notes_cancel()}</button>
+				</div>
+			</form>
+		{/if}
+		{#each notebookTree as nb (nb.path)}
+			<button
+				type="button"
+				class="filter d{nb.depth}"
+				class:active={notebook === nb.path}
+				onclick={() => setParams({ notebook: nb.path, tag: '' })}
+			>
+				<Icon name="folder" size={16} /><span class="label">{nb.name}</span>
+				{#if nb.count}<span class="count">{nb.count}</span>{/if}
+			</button>
+		{/each}
+
+		{#if overview?.tags.length}
+			<div class="group-head"><h2>{m.notes_tags()}</h2></div>
+			<div class="tags">
+				{#each overview.tags as t (t.name)}
+					<button
+						type="button"
+						class="tag"
+						class:active={tag.toLowerCase() === t.name.toLowerCase()}
+						onclick={() => setParams({ tag: tag === t.name ? '' : t.name, notebook: '' })}
+						>#{t.name}</button
+					>
+				{/each}
+			</div>
+		{/if}
+	</aside>
+
+	<section class="list-pane" aria-label={m.notes_list_label()} aria-busy={loading}>
+		<div class="list-head">
+			<label class="search">
+				<span class="sr-only">{m.notes_search_label()}</span>
+				<input class="input" type="search" bind:value={query} oninput={onSearch} placeholder={m.notes_search_placeholder()} />
+			</label>
+			<button type="button" class="btn btn-primary" onclick={newNote} disabled={creatingNote} title={m.notes_new()}>
+				<Icon name="plus" size={16} /><span class="new-label">{m.notes_new()}</span>
+			</button>
+		</div>
+		{#if error}<p class="error" role="alert">{error}</p>{/if}
+		{#if !loading && notes.length === 0}
+			<div class="empty">
+				{#if query.trim() || notebook || tag}
+					<p class="muted">{m.notes_no_results()}</p>
+				{:else}
+					<h2>{m.notes_empty_title()}</h2>
+					<p class="muted">{m.notes_empty_body()}</p>
+				{/if}
+			</div>
+		{/if}
+		<ul class="list">
+			{#each notes as n (n.id)}
+				<li>
+					<a
+						class="item"
+						class:selected={n.id === openId}
+						href={`?${new URLSearchParams({ ...Object.fromEntries(params), note: n.id })}`}
+						data-sveltekit-replacestate
+						data-sveltekit-reset="false"
+					>
+						<span class="item-title">{n.id === current?.id ? current.title : n.title}</span>
+						<span class="item-text">
+							{#if n.match}
+								{#each n.match as s, i (i)}{#if s.hit}<mark>{s.text}</mark>{:else}{s.text}{/if}{/each}
+							{:else}
+								{n.snippet}
+							{/if}
+						</span>
+						<span class="item-meta">
+							{#if n.notebook}<span class="nb">{n.notebook}</span>{/if}
+							<span>{when(n.mtime_ms)}</span>
+						</span>
+					</a>
+				</li>
+			{/each}
+		</ul>
+	</section>
+
+	<section class="editor-pane">
+		{#if current}
+			<header class="note-head">
+				<button type="button" class="icon-btn back" aria-label={m.notes_back()} onclick={() => setParams({ note: '' })}>
+					<Icon name="chevronRight" class="flip" />
+				</button>
+				<input
+					class="title"
+					bind:this={titleInput}
+					bind:value={titleValue}
+					aria-label={m.notes_title_label()}
+					onblur={rename}
+					onkeydown={(e) => {
+						if (e.key === 'Enter') {
+							e.preventDefault();
+							editor?.focus();
+						}
+						if (e.key === 'Escape') titleValue = current?.title ?? '';
+					}}
+				/>
+				<span class="status" class:pending={dirty || saving} role="status">{status}</span>
+			</header>
+			<div class="toolbar">
+				<div class="seg" role="group">
+					<button type="button" class:on={mode === 'write'} aria-pressed={mode === 'write'} onclick={() => (mode = 'write')}>{m.notes_write()}</button>
+					<button type="button" class:on={mode === 'preview'} aria-pressed={mode === 'preview'} onclick={() => (mode = 'preview')}>{m.notes_preview()}</button>
+				</div>
+				<label class="nb-select">
+					<span class="sr-only">{m.notes_notebook_label()}</span>
+					<Icon name="folder" size={16} />
+					<select class="select small" value={current.notebook} onchange={(e) => moveTo(e.currentTarget.value)}>
+						<option value="">{m.notes_top()}</option>
+						{#each notebookOptions as nb (nb)}<option value={nb}>{nb}</option>{/each}
+					</select>
+				</label>
+				{#if current.tags.length}
+					<span class="note-tags">{#each current.tags as t (t)}<span>#{t}</span>{/each}</span>
+				{/if}
+				<span class="spacer"></span>
+				<button type="button" class="icon-btn danger" title={m.notes_delete()} aria-label={m.notes_delete()} onclick={deleteNote}>
+					<Icon name="trash" />
+				</button>
+			</div>
+			{#if conflict}
+				<div class="conflict" role="alert">
+					<Icon name="alert" />
+					<span>{m.notes_conflict()}</span>
+					<button type="button" class="btn small" onclick={keepBoth}>{m.notes_conflict_keep_both()}</button>
+					<button type="button" class="btn btn-ghost small" onclick={reload}>{m.notes_conflict_discard()}</button>
+				</div>
+			{/if}
+			{#if noteError}<p class="error" role="alert">{noteError}</p>{/if}
+			{#if mode === 'write'}
+				<textarea
+					bind:this={editor}
+					bind:value={text}
+					oninput={onInput}
+					onblur={() => save()}
+					aria-label={m.notes_editor_label()}
+					spellcheck="true"
+				></textarea>
+			{:else}
+				<!-- Rendered with raw HTML disabled; see lib/markdown.ts. -->
+				<article class="markdown">
+					{#if text.trim()}{@html preview}{:else}<p class="muted">{m.notes_preview_empty()}</p>{/if}
+				</article>
+			{/if}
+		{:else if noteError}
+			<p class="error" role="alert">{noteError}</p>
+		{:else}
+			<div class="placeholder muted"><Icon name="note" size={28} /><p>{m.notes_choose()}</p></div>
+		{/if}
+	</section>
+</div>
+
+{#if toast}
+	<div class="toast" role="status">
+		<span>{toast.text}</span>
+		{#if toast.undo}<button type="button" class="btn btn-ghost" onclick={toast.undo}>{m.notes_undo()}</button>{/if}
+	</div>
+{/if}
+
+<style>
+	.notes {
+		display: grid;
+		grid-template-columns: 220px minmax(240px, 320px) minmax(0, 1fr);
+		height: calc(100vh - 64px);
+		border: 1px solid var(--line);
+		border-radius: var(--radius-lg);
+		overflow: hidden;
+		background: var(--bg-pane);
+	}
+	.filters,
+	.list-pane {
+		border-right: 1px solid var(--line);
+		overflow-y: auto;
+		min-height: 0;
+	}
+	.filters {
+		padding: 12px 8px;
+		display: flex;
+		flex-direction: column;
+		gap: 2px;
+		background: var(--surface);
+	}
+	.group-head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		margin: 14px 8px 4px;
+	}
+	.group-head h2 {
+		font-size: 11px;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.06em;
+		color: var(--faint);
+	}
+	.icon-btn.small {
+		width: 26px;
+		height: 26px;
+	}
+	.filter {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		width: 100%;
+		padding: 6px 8px;
+		border: 0;
+		border-radius: 6px;
+		background: none;
+		color: var(--text-2);
+		font: 400 13px var(--font);
+		text-align: left;
+		cursor: pointer;
+	}
+	.filter:hover {
+		background: var(--raised-hover);
+		color: var(--text);
+	}
+	.filter.active {
+		background: var(--selected);
+		color: var(--text);
+	}
+	.filter :global(.icon) {
+		color: var(--muted);
+	}
+	.filter.d1 {
+		padding-left: 22px;
+	}
+	.filter.d2 {
+		padding-left: 36px;
+	}
+	.filter.d3,
+	.filter.d4 {
+		padding-left: 50px;
+	}
+	.label {
+		flex: 1;
+		min-width: 0;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.count {
+		font-size: 12px;
+		color: var(--faint);
+	}
+	.nb-form {
+		display: flex;
+		flex-direction: column;
+		gap: 6px;
+		padding: 4px 8px 8px;
+	}
+	.row {
+		display: flex;
+		gap: 6px;
+	}
+	.input.small,
+	.select.small {
+		height: 32px;
+		font-size: 13px;
+		padding: 0 10px;
+	}
+	.btn.small {
+		height: 30px;
+		padding: 0 10px;
+		font-size: 12px;
+	}
+	.tags {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 4px;
+		padding: 0 8px;
+	}
+	.tag {
+		padding: 2px 8px;
+		border-radius: 10px;
+		border: 1px solid var(--line-strong);
+		background: none;
+		color: var(--muted);
+		font: 400 12px var(--font);
+		cursor: pointer;
+	}
+	.tag:hover,
+	.tag.active {
+		color: var(--text);
+		border-color: var(--accent);
+	}
+	.tag.active {
+		background: var(--selected);
+	}
+
+	.list-pane {
+		display: flex;
+		flex-direction: column;
+	}
+	.list-head {
+		display: flex;
+		gap: 8px;
+		padding: 12px;
+		border-bottom: 1px solid var(--line);
+		position: sticky;
+		top: 0;
+		background: var(--bg-pane);
+	}
+	.search {
+		flex: 1;
+		min-width: 0;
+	}
+	.search .input {
+		height: 36px;
+		font-size: 13px;
+	}
+	.list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+	}
+	.item {
+		display: flex;
+		flex-direction: column;
+		gap: 3px;
+		padding: 10px 14px;
+		border-bottom: 1px solid var(--line);
+		text-decoration: none;
+		color: var(--text-2);
+	}
+	.item:hover {
+		background: var(--surface);
+		color: var(--text-2);
+	}
+	.item.selected {
+		background: var(--selected);
+	}
+	.item-title {
+		font-size: 14px;
+		font-weight: 600;
+		color: var(--text);
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.item-text {
+		font-size: 12px;
+		color: var(--muted);
+		display: -webkit-box;
+		-webkit-line-clamp: 2;
+		line-clamp: 2;
+		-webkit-box-orient: vertical;
+		overflow: hidden;
+	}
+	.item-text mark {
+		background: rgb(124 167 255 / 0.25);
+		color: var(--text);
+		border-radius: 2px;
+	}
+	.item-meta {
+		display: flex;
+		gap: 8px;
+		font-size: 11px;
+		color: var(--faint);
+	}
+	.nb {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.empty {
+		padding: 24px 16px;
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+	}
+	.empty h2 {
+		font-size: 15px;
+	}
+	.list-pane > .error {
+		margin: 12px;
+	}
+
+	.editor-pane {
+		display: flex;
+		flex-direction: column;
+		min-width: 0;
+		min-height: 0;
+	}
+	.note-head {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+		padding: 14px 20px 6px;
+	}
+	.back {
+		display: none;
+	}
+	.back :global(.flip) {
+		transform: scaleX(-1);
+	}
+	.title {
+		flex: 1;
+		min-width: 0;
+		border: 0;
+		background: none;
+		color: var(--text);
+		font: 700 22px var(--font);
+		letter-spacing: -0.01em;
+		padding: 4px 6px;
+		margin-left: -6px;
+		border-radius: 6px;
+		outline: none;
+	}
+	.title:hover {
+		background: var(--surface);
+	}
+	.title:focus {
+		background: var(--surface);
+		box-shadow: 0 0 0 2px var(--accent-ring);
+	}
+	.status {
+		font-size: 12px;
+		color: var(--faint);
+		white-space: nowrap;
+	}
+	.status.pending {
+		color: var(--muted);
+	}
+	.toolbar {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		padding: 4px 20px 10px;
+		border-bottom: 1px solid var(--line);
+		flex-wrap: wrap;
+	}
+	.seg {
+		display: inline-flex;
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		overflow: hidden;
+	}
+	.seg button {
+		border: 0;
+		background: none;
+		color: var(--muted);
+		font: 500 12px var(--font);
+		padding: 6px 12px;
+		cursor: pointer;
+	}
+	.seg button.on {
+		background: var(--raised-hover);
+		color: var(--text);
+	}
+	.nb-select {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		color: var(--muted);
+	}
+	.nb-select .select {
+		width: auto;
+		max-width: 220px;
+	}
+	.note-tags {
+		display: flex;
+		gap: 6px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.spacer {
+		flex: 1;
+	}
+	.icon-btn.danger:hover {
+		color: var(--danger);
+	}
+	.conflict {
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		flex-wrap: wrap;
+		margin: 12px 20px 0;
+		padding: 10px 12px;
+		border-radius: var(--radius);
+		background: #2a2414;
+		color: #f2cf8a;
+		font-size: 13px;
+	}
+	.conflict span {
+		flex: 1;
+		min-width: 200px;
+	}
+	.editor-pane > .error {
+		margin: 12px 20px 0;
+	}
+	textarea {
+		flex: 1;
+		min-height: 0;
+		resize: none;
+		border: 0;
+		outline: none;
+		background: none;
+		color: var(--text);
+		font: 400 15px/1.7 var(--font);
+		padding: 18px 20px 40px;
+		tab-size: 4;
+	}
+	.markdown {
+		flex: 1;
+		min-height: 0;
+		overflow-y: auto;
+		padding: 18px 24px 40px;
+		font-size: 15px;
+		line-height: 1.7;
+		color: var(--text-2);
+		user-select: text;
+	}
+	.markdown :global(:is(h1, h2, h3, h4)) {
+		color: var(--text);
+		margin: 1.2em 0 0.5em;
+		line-height: 1.3;
+	}
+	.markdown :global(h1) {
+		font-size: 24px;
+	}
+	.markdown :global(h2) {
+		font-size: 19px;
+	}
+	.markdown :global(h3) {
+		font-size: 16px;
+	}
+	.markdown :global(:first-child) {
+		margin-top: 0;
+	}
+	.markdown :global(p),
+	.markdown :global(ul),
+	.markdown :global(ol),
+	.markdown :global(blockquote),
+	.markdown :global(pre),
+	.markdown :global(table) {
+		margin: 0 0 0.9em;
+	}
+	.markdown :global(img) {
+		max-width: 100%;
+		border-radius: var(--radius);
+	}
+	.markdown :global(code) {
+		font: 13px var(--mono);
+		background: #1a1e24;
+		border-radius: 4px;
+		padding: 1px 5px;
+	}
+	.markdown :global(pre) {
+		background: #1a1e24;
+		border-radius: var(--radius);
+		padding: 12px 14px;
+		overflow-x: auto;
+	}
+	.markdown :global(pre code) {
+		padding: 0;
+		background: none;
+	}
+	.markdown :global(blockquote) {
+		border-left: 3px solid var(--line-hover);
+		padding-left: 14px;
+		color: var(--muted);
+	}
+	.markdown :global(hr) {
+		border: 0;
+		border-top: 1px solid var(--line-strong);
+		margin: 1.5em 0;
+	}
+	.markdown :global(table) {
+		border-collapse: collapse;
+	}
+	.markdown :global(:is(th, td)) {
+		border: 1px solid var(--line-strong);
+		padding: 6px 10px;
+	}
+	.placeholder {
+		margin: auto;
+		display: flex;
+		flex-direction: column;
+		align-items: center;
+		gap: 10px;
+	}
+	.muted {
+		color: var(--muted);
+	}
+	.toast {
+		position: fixed;
+		left: 50%;
+		bottom: 24px;
+		transform: translateX(-50%);
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		padding: 8px 8px 8px 16px;
+		border-radius: var(--radius);
+		background: var(--raised);
+		border: 1px solid var(--line-strong);
+		box-shadow: 0 8px 24px rgb(0 0 0 / 0.4);
+		font-size: 13px;
+		z-index: 20;
+	}
+
+	@media (max-width: 1180px) {
+		.notes {
+			grid-template-columns: minmax(240px, 300px) minmax(0, 1fr);
+		}
+		.filters {
+			display: none;
+		}
+		.new-label {
+			display: none;
+		}
+	}
+	@media (max-width: 760px) {
+		.notes {
+			grid-template-columns: 1fr;
+			height: calc(100vh - 140px);
+		}
+		.notes.has-note .list-pane,
+		.notes:not(.has-note) .editor-pane {
+			display: none;
+		}
+		.list-pane {
+			border-right: 0;
+		}
+		.back {
+			display: inline-flex;
+		}
+	}
+</style>

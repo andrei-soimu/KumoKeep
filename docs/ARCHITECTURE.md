@@ -103,7 +103,7 @@ KumoKeep/
 │       ├── web/              # embedded web app build (web/build → web/dist)
 │       ├── files/            # (planned) storage, node index, WebDAV
 │       ├── sync/             # (planned) change journal, sync API
-│       ├── notes/            # (planned) Markdown index + search over Notes/
+│       ├── notes/            # Notes: Markdown index + full-text search over Notes/
 │       ├── photos/           # (planned) library over Photos/, thumbnails, EXIF
 │       ├── vault/            # (planned) Bitwarden-compatible API
 │       └── jobs/             # (planned) SQLite-backed job queue
@@ -341,11 +341,38 @@ into translated messages:
   and other metadata live in optional YAML front matter (`tags: [work, ideas]`).
   Images go next to the note or in an `attachments/` subfolder and are linked
   with relative paths, so notes render correctly in any Markdown editor.
-- The server keeps an SQLite **FTS5 index** of titles, tags and text, updated
-  from the change journal and rebuildable from the files.
-- Edited in the web app, the mobile app (offline-first) and **any local editor**
-  via the desktop client, which syncs `Notes/` to a local folder. All of them go
-  through the sync API, so concurrent edits produce conflict copies, never lost text.
+- A note is a `.md` or `.markdown` file; folders and files whose names start
+  with `.` (editor settings such as `.obsidian/`) are left out, and folders
+  named `attachments` hold images rather than being listed as notebooks.
+  The title is the front matter `title`, else the file name, so renaming a
+  note renames its file.
+- The server keeps an SQLite **FTS5 index** (`internal/notes`) of titles,
+  tags and text (Markdown reduced to plain text, code kept), plus each
+  note's snippet, notebook and tags. The files are the truth, changed by
+  any client: before every read the index compares the user's position in
+  the change journal with its own; if anything changed, it lists the
+  `/Notes` subtree (one query) and re-reads only notes whose version or path
+  changed. Notebook renames, moves out of `/Notes`, the trash, rescans and
+  pruned journals need no special cases, and an index format number makes a
+  new format rebuild itself.
+- Search: every word must appear, as a word or the start of one, accents
+  ignored; title hits rank first, then tags, then text (BM25). What the user
+  types is never FTS syntax. Results carry the matching text with hits
+  marked as segments, so no HTML comes from the server.
+- API (`/api/v1/notes`, files scope): list/search, overview (notebooks and
+  tags), create (named after the title, `" 2"` if taken), read, save
+  (`PUT …/content` with a required `If-Match`), create notebook, and
+  attachment images for the preview (raster images inside `/Notes` only,
+  inline, sandboxed). Rename, move and delete use the files API.
+- Edited in the web app, the mobile app (offline-first, later) and **any local
+  editor** via the desktop client, which syncs `Notes/` to a local folder.
+  Every write is conditional on the version read, so concurrent edits produce
+  conflict copies, never lost text: the web editor offers "keep both" (saves
+  its text as `Title (conflict 2026-12-05 14.24)`) or "use the other version".
+- Web editor: notebooks and tags, a searchable list, Markdown with a preview
+  (raw HTML shown as text, relative images through the attachment endpoint,
+  links to other sites in a new tab), autosave a moment after typing stops
+  and on leaving the note, live updates from the event stream.
 - Not end-to-end encrypted, so server-side search works. An optional end-to-end
   "locked note" may be added later.
 
@@ -775,7 +802,12 @@ Environment variables (a config file may be added later):
    - *Done:* AUR packages (release and -git, split into `kumokeep-sync` and
      `kumokeep-desktop`), built in CI.
    Notes and photos already sync as plain folders at this point.
-4. **Notes:** Markdown index and FTS search, web editor, mobile offline sync.
+4. **Notes:**
+   - *Done:* Markdown index with FTS5 search (accents folded), notebooks and
+     tags from folders and front matter, notes API, web editor with preview,
+     autosave and conflict copies.
+   - *Later:* offline sync in the mobile app once it exists, pasting images
+     into notes, links between notes.
 5. **Photos:** index over `Photos/`, jobs, thumbnails, timeline, albums,
    mobile auto-upload.
 6. **Vault:** Bitwarden-compatible API, in the order above.

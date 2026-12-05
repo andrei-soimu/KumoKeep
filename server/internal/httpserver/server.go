@@ -9,6 +9,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/auth"
 	"github.com/andrei-soimu/KumoKeep/server/internal/config"
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
+	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
 	"github.com/andrei-soimu/KumoKeep/server/internal/web"
 )
 
@@ -19,6 +20,7 @@ type Server struct {
 	cfg   *config.Config
 	auth  *auth.Service
 	files *files.Service
+	notes *notes.Service
 	log   *slog.Logger
 
 	loginByIP      *rateLimiter
@@ -31,11 +33,12 @@ type Server struct {
 	shareUnlockFails *rateLimiter
 }
 
-func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, log *slog.Logger) *Server {
+func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, notesSvc *notes.Service, log *slog.Logger) *Server {
 	return &Server{
 		cfg:            cfg,
 		auth:           authSvc,
 		files:          filesSvc,
+		notes:          notesSvc,
 		log:            log,
 		loginByIP:      newRateLimiter(20, loginWindow),
 		loginByAccount: newRateLimiter(5, loginWindow),
@@ -80,6 +83,16 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/trash/{id}/restore", s.requireScope(auth.ScopeFiles, s.handleRestore))
 	api.Handle("DELETE /api/v1/trash/{id}", s.requireScope(auth.ScopeFiles, s.handlePurge))
 	api.Handle("GET /api/v1/usage", s.requireScope(auth.ScopeFiles, s.handleUsage))
+
+	// Notes: Markdown files under /Notes, so the files scope covers them.
+	// Renaming, moving and deleting go through the files API.
+	api.Handle("GET /api/v1/notes", s.requireScope(auth.ScopeFiles, s.handleListNotes))
+	api.Handle("POST /api/v1/notes", s.requireScope(auth.ScopeFiles, s.handleCreateNote))
+	api.Handle("GET /api/v1/notes/overview", s.requireScope(auth.ScopeFiles, s.handleNotesOverview))
+	api.Handle("POST /api/v1/notes/notebooks", s.requireScope(auth.ScopeFiles, s.handleCreateNotebook))
+	api.Handle("GET /api/v1/notes/{id}", s.requireScope(auth.ScopeFiles, s.handleGetNote))
+	api.Handle("PUT /api/v1/notes/{id}/content", s.requireScope(auth.ScopeFiles, s.handleSaveNote))
+	api.Handle("GET /api/v1/notes/{id}/attachment", s.requireScope(auth.ScopeFiles, s.handleNoteAttachment))
 
 	// Share links: owners
 	api.Handle("POST /api/v1/files/{id}/shares", s.requireScope(auth.ScopeFiles, s.handleCreateShare))
