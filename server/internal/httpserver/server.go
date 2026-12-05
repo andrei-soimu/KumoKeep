@@ -114,6 +114,9 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/vault/devices/{id}", s.requireSession(s.handleVaultSignOutDevice))
 	api.Handle("POST /api/v1/vault/unlock-key", s.requireSession(s.handleVaultUnlockKey))
 	api.Handle("PUT /api/v1/vault/master-password", s.requireSession(s.handleVaultMasterPassword))
+	api.Handle("POST /api/v1/vault/two-factor/setup", s.requireSession(s.handleVaultTwoFactorSetup))
+	api.Handle("POST /api/v1/vault/two-factor", s.requireSession(s.handleVaultTwoFactorEnable))
+	api.Handle("POST /api/v1/vault/two-factor/disable", s.requireSession(s.handleVaultTwoFactorDisable))
 
 	api.Handle("GET /api/v1/albums", s.requireScope(auth.ScopeFiles, s.handleListAlbums))
 	api.Handle("POST /api/v1/albums", s.requireScope(auth.ScopeFiles, s.handleCreateAlbum))

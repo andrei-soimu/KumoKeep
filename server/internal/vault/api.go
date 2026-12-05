@@ -140,7 +140,7 @@ func (s *Service) profileJSON(a *account) map[string]any {
 	return map[string]any{
 		"_status": 0, "id": a.UserID, "name": a.Name, "email": a.Email, "emailVerified": true,
 		"premium": true, "premiumFromOrganization": false, "masterPasswordHint": nil, "culture": "en-US",
-		"twoFactorEnabled": false, "key": a.UserKey, "privateKey": a.PrivateKey, "accountKeys": accountKeys(a),
+		"twoFactorEnabled": a.TwoFactor, "key": a.UserKey, "privateKey": a.PrivateKey, "accountKeys": accountKeys(a),
 		"securityStamp": a.SecurityStamp, "organizations": []any{}, "organizationsNew": []any{},
 		"providers": []any{}, "providerOrganizations": []any{}, "forcePasswordReset": false, "avatarColor": nil,
 		"usesKeyConnector": false, "creationDate": date(a.CreatedAt), "object": "profile",

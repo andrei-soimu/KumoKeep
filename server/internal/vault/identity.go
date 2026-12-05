@@ -42,15 +42,17 @@ type account struct {
 	SecurityStamp  string
 	RevisionMs     int64
 	CreatedAt      int64
+	TwoFactor      bool // two-step login is on
 }
 
 const accountColumns = `user_id, email, name, password_hash, password_hint, kdf, kdf_iterations, kdf_memory, kdf_parallelism,
-	user_key, key_id, public_key, private_key, security_stamp, revision_ms, created_at`
+	user_key, key_id, public_key, private_key, security_stamp, revision_ms, created_at,
+	EXISTS (SELECT 1 FROM vault_two_factor t WHERE t.user_id = vault_accounts.user_id)`
 
 func scanAccount(row interface{ Scan(...any) error }) (*account, error) {
 	var a account
 	err := row.Scan(&a.UserID, &a.Email, &a.Name, &a.PasswordHash, &a.Hint, &a.Kdf, &a.KdfIterations, &a.KdfMemory,
-		&a.KdfParallelism, &a.UserKey, &a.KeyID, &a.PublicKey, &a.PrivateKey, &a.SecurityStamp, &a.RevisionMs, &a.CreatedAt)
+		&a.KdfParallelism, &a.UserKey, &a.KeyID, &a.PublicKey, &a.PrivateKey, &a.SecurityStamp, &a.RevisionMs, &a.CreatedAt, &a.TwoFactor)
 	if err != nil {
 		return nil, err
 	}
@@ -475,6 +477,14 @@ func (s *Service) handleToken(w http.ResponseWriter, r *http.Request) {
 			s.fail(w, r, errBadLogin)
 			return
 		}
+		remember, err := s.checkTwoFactor(ctx, a, r)
+		if err != nil {
+			if err != errTwoFactorRequired {
+				s.log.Info("vault: failed two-step login", "user", a.UserID, "ip", ip)
+			}
+			s.fail(w, r, err)
+			return
+		}
 		s.loginByAccount.reset(email)
 		typ, _ := strconv.Atoi(form(r, "device_type"))
 		d, refresh, err := s.signIn(ctx, a, form(r, "device_identifier"), form(r, "device_name"), typ)
@@ -484,7 +494,16 @@ func (s *Service) handleToken(w http.ResponseWriter, r *http.Request) {
 		}
 		s.log.Info("vault: signed in", "user", a.UserID, "device", d.Name, "ip", ip)
 		t := s.accessToken(a, d, form(r, "client_id"))
-		writeJSON(w, http.StatusOK, s.loginResponse(a, t, refresh))
+		resp := s.loginResponse(a, t, refresh)
+		if remember {
+			token, err := s.rememberDevice(ctx, d)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			resp["TwoFactorToken"] = token
+		}
+		writeJSON(w, http.StatusOK, resp)
 
 	default:
 		s.fail(w, r, &apiError{status: http.StatusBadRequest, message: "This sign-in method isn't supported.", grant: "unsupported_grant_type"})

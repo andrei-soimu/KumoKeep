@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/andrei-soimu/KumoKeep/server/internal/vault/vaulttest"
 )
@@ -388,5 +389,121 @@ func TestVaultMasterPassword(t *testing.T) {
 	_, pre := e.vaultJSON(t, "POST", "/identity/accounts/prelogin", map[string]string{"email": a.Email}, "")
 	if pre["kdfIterations"] != float64(vaultIterations) {
 		t.Fatalf("kdf changed: %v", pre)
+	}
+}
+
+// TestVaultTwoFactor sets up an authenticator in the web app and signs in
+// to an app with codes, a remembered device and the recovery code.
+func TestVaultTwoFactor(t *testing.T) {
+	e := newTestEnv(t)
+	e.loginAs(t, "alice")
+	a := vaulttest.NewAccount("alice@example.com", "correct horse battery staple", vaultIterations)
+	e.do(t, "POST", "/api/v1/vault/registration", "", nil)
+	if r := e.registerVault(t, a); r.StatusCode != 200 {
+		t.Fatalf("register: %d", r.StatusCode)
+	}
+	_, tok := e.vaultToken(t, login(a, a.PasswordHash))
+	access := tok["access_token"].(string)
+	body := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	master := body(map[string]string{"master_password_hash": a.PasswordHash})
+	wrong := body(map[string]string{"master_password_hash": vaulttest.PasswordHash(a.MasterKey, "nope")})
+
+	// Codes are checked against fixed steps; stay clear of a step boundary.
+	if time.Now().Unix()%30 > 25 {
+		time.Sleep(6 * time.Second)
+	}
+	step := time.Now().Unix() / 30
+
+	if r := e.do(t, "POST", "/api/v1/vault/two-factor/setup", wrong, nil); r.StatusCode != 403 {
+		t.Fatalf("setup with a wrong password: %d", r.StatusCode)
+	}
+	setup := decodeJSONBody[map[string]any](t, e.do(t, "POST", "/api/v1/vault/two-factor/setup", master, nil))
+	secret := setup["secret"].(string)
+	qr := setup["qr"].(map[string]any)
+	if size := int(qr["size"].(float64)); size < 21 || len(qr["modules"].(string)) != size*size ||
+		!strings.HasPrefix(setup["uri"].(string), "otpauth://totp/KumoKeep:alice@example.com?") {
+		t.Fatalf("setup: %v", setup)
+	}
+	r := e.do(t, "POST", "/api/v1/vault/two-factor", body(map[string]string{"code": "000000"}), nil)
+	if r.StatusCode != 400 || decodeJSONBody[map[string]any](t, r)["error"] != "wrong_two_factor_code" {
+		t.Fatalf("enable with a wrong code: %d", r.StatusCode)
+	}
+	r = e.do(t, "POST", "/api/v1/vault/two-factor", body(map[string]string{"code": vaulttest.TOTP(secret, step)}), nil)
+	recovery := decodeJSONBody[map[string]string](t, r)["recovery_code"]
+	if r.StatusCode != 200 || len(strings.ReplaceAll(recovery, " ", "")) != 32 {
+		t.Fatalf("enable: %d %q", r.StatusCode, recovery)
+	}
+	if st := decodeJSONBody[map[string]any](t, e.do(t, "GET", "/api/v1/vault", "", nil)); st["two_factor"] != true {
+		t.Fatalf("status: %v", st["two_factor"])
+	}
+	_, sync := e.vaultJSON(t, "GET", "/api/sync", nil, access)
+	if sync["profile"].(map[string]any)["twoFactorEnabled"] != true {
+		t.Fatal("profile doesn't say two-step login is on")
+	}
+	if r := e.do(t, "POST", "/api/v1/vault/two-factor/setup", master, nil); r.StatusCode != 400 {
+		t.Fatalf("second setup: %d", r.StatusCode)
+	}
+
+	// The password alone now gets "two factor required".
+	r, need := e.vaultToken(t, login(a, a.PasswordHash))
+	if r.StatusCode != 400 || need["error"] != "invalid_grant" || need["access_token"] != nil {
+		t.Fatalf("no code: %d %v", r.StatusCode, need)
+	}
+	if _, ok := need["TwoFactorProviders2"].(map[string]any)["0"]; !ok {
+		t.Fatalf("providers: %v", need)
+	}
+	withCode := func(device, provider, code, remember string) url.Values {
+		f := login(a, a.PasswordHash)
+		f.Set("deviceIdentifier", device)
+		f.Set("twoFactorProvider", provider)
+		f.Set("twoFactorToken", code)
+		f.Set("twoFactorRemember", remember)
+		return f
+	}
+	// The code used to turn it on can't be used again.
+	if r, _ := e.vaultToken(t, withCode("dev-1", "0", vaulttest.TOTP(secret, step), "0")); r.StatusCode != 400 {
+		t.Fatalf("replayed code: %d", r.StatusCode)
+	}
+	if r, _ := e.vaultToken(t, withCode("dev-1", "0", vaulttest.TOTP(secret, step+5), "0")); r.StatusCode != 400 {
+		t.Fatalf("code from the future: %d", r.StatusCode)
+	}
+	r, ok := e.vaultToken(t, withCode("dev-1", "0", vaulttest.TOTP(secret, step+1), "1"))
+	remember, _ := ok["TwoFactorToken"].(string)
+	if r.StatusCode != 200 || ok["access_token"] == nil || remember == "" {
+		t.Fatalf("sign in with a code: %d %v", r.StatusCode, ok)
+	}
+	// The remembered device skips the code; another device can't use its token.
+	if r, _ := e.vaultToken(t, withCode("dev-1", "5", remember, "0")); r.StatusCode != 200 {
+		t.Fatalf("remembered device: %d", r.StatusCode)
+	}
+	if r, _ := e.vaultToken(t, withCode("dev-2", "5", remember, "0")); r.StatusCode != 400 {
+		t.Fatalf("remember token on another device: %d", r.StatusCode)
+	}
+
+	// The recovery code (any case and spacing) signs in and turns it off.
+	if r, _ := e.vaultToken(t, withCode("dev-2", "8", "AAAA BBBB", "0")); r.StatusCode != 400 {
+		t.Fatalf("wrong recovery code: %d", r.StatusCode)
+	}
+	if r, _ := e.vaultToken(t, withCode("dev-2", "8", strings.ToLower(recovery), "0")); r.StatusCode != 200 {
+		t.Fatalf("recovery code: %d", r.StatusCode)
+	}
+	if r, _ := e.vaultToken(t, login(a, a.PasswordHash)); r.StatusCode != 200 {
+		t.Fatalf("after recovery, the password alone: %d", r.StatusCode)
+	}
+
+	// Set up again, then turn it off from the web app.
+	setup = decodeJSONBody[map[string]any](t, e.do(t, "POST", "/api/v1/vault/two-factor/setup", master, nil))
+	secret = setup["secret"].(string)
+	if r := e.do(t, "POST", "/api/v1/vault/two-factor", body(map[string]string{"code": vaulttest.TOTP(secret, step)}), nil); r.StatusCode != 200 {
+		t.Fatalf("enable again: %d", r.StatusCode)
+	}
+	if r := e.do(t, "POST", "/api/v1/vault/two-factor/disable", wrong, nil); r.StatusCode != 403 {
+		t.Fatalf("disable with a wrong password: %d", r.StatusCode)
+	}
+	if r := e.do(t, "POST", "/api/v1/vault/two-factor/disable", master, nil); r.StatusCode != 204 {
+		t.Fatalf("disable: %d", r.StatusCode)
+	}
+	if r, _ := e.vaultToken(t, login(a, a.PasswordHash)); r.StatusCode != 200 {
+		t.Fatalf("after disabling: %d", r.StatusCode)
 	}
 }

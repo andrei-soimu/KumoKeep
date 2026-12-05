@@ -94,6 +94,8 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	share_password_required: () => m.error_share_password_required(),
 	wrong_share_password: () => m.error_wrong_share_password(),
 	wrong_master_password: () => m.error_wrong_master_password(),
+	wrong_two_factor_code: () => m.error_wrong_two_factor_code(),
+	two_factor_setup_expired: () => m.error_two_factor_setup_expired(),
 	invalid_share_password: (p) => m.error_invalid_share_password({ min: n(p.min, 6) }),
 	invalid_expiry: () => m.error_invalid_expiry(),
 	too_many_shares: (p) => m.error_too_many_shares({ max: n(p.max, 1000) }),

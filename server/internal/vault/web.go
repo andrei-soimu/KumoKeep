@@ -39,6 +39,7 @@ type Status struct {
 	Items            int
 	Folders          int
 	KDF              KDF
+	TwoFactor        bool
 	Devices          []Device
 	RegistrationOpen *time.Time // until when an app may create the account
 }
@@ -72,6 +73,7 @@ func (s *Service) Status(ctx context.Context, userID string) (Status, error) {
 	}
 	st.Enabled, st.Email, st.CreatedAt = true, a.Email, time.UnixMilli(a.CreatedAt).UTC()
 	st.KDF = KDF{Type: a.Kdf, Iterations: a.KdfIterations}
+	st.TwoFactor = a.TwoFactor
 	if a.KdfMemory.Valid {
 		st.KDF.Memory = &a.KdfMemory.Int64
 	}

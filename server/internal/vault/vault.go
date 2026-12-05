@@ -90,6 +90,7 @@ type apiError struct {
 	status  int
 	message string
 	grant   string // "invalid_grant" for token errors the clients treat as signed out
+	extra   map[string]any
 }
 
 func (e *apiError) Error() string { return e.message }
@@ -129,6 +130,9 @@ func (s *Service) fail(w http.ResponseWriter, r *http.Request, err error) {
 	if e.grant != "" {
 		body["error"] = e.grant
 		body["error_description"] = e.message
+	}
+	for k, v := range e.extra {
+		body[k] = v
 	}
 	writeJSON(w, e.status, body)
 }

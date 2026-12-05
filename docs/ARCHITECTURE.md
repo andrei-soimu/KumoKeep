@@ -480,10 +480,24 @@ not publish a spec for third-party servers.
   toward the same limit as app sign-ins. The KDF settings stay as they are;
   Argon2id vaults can't change their password here yet (it needs a WASM
   Argon2, and the apps only create PBKDF2 vaults).
-- Not yet: two-factor login, attachments, live notifications (apps sync on
-  their own schedule), site icons (apps show generic ones, which also keeps
-  your list of sites private), KDF changes, emergency access, Send,
-  organizations and sharing.
+- **Two-step login** (authenticator codes, TOTP: SHA-1, 6 digits, 30 s) is
+  set up on the Passwords page. The master password (proved by its hash)
+  unlocks set-up; the page shows a QR code and the key; a code from the
+  authenticator turns it on and brings a recovery code, shown once (only
+  its hash is kept). At sign-in, the password alone gets "two factor
+  required" and the apps ask for a code. Codes from the current step or
+  one either side are accepted, each step once. "Remember me" gives the
+  device a token (stored hashed, 30 days) that skips the code there. The
+  recovery code, entered in an app instead of a code, signs in once and
+  turns two-step login off; it can also be turned off on the Passwords
+  page with the master password. Failed codes count toward the sign-in
+  limit, which resets only after a full sign-in. Tables `vault_two_factor`
+  and `vault_two_factor_setup` (10-minute set-up); the TOTP secret is
+  stored as is, since the server must compute codes.
+- Not yet: other two-step methods (email, security keys), attachments,
+  live notifications (apps sync on their own schedule), site icons (apps
+  show generic ones, which also keeps your list of sites private), KDF
+  changes, emergency access, Send, organizations and sharing.
 - **Implementation order:**
   1. `prelogin`, registration, `identity/connect/token` (password + refresh grants)
   2. `sync`, ciphers CRUD, folders
@@ -909,7 +923,11 @@ Environment variables (a config file may be added later):
    - *Done:* master password change on the Passwords page (re-wrapped in
      the browser; checked with the CLI: old session and password refused,
      the new one opens the same items).
-   - *Next:* check with the mobile apps and browser extension; then step 3
-     (two-factor, attachments, notifications) and step 4 (organizations).
+   - *Done:* two-step login with an authenticator app (set up on the
+     Passwords page; checked with the CLI: code required, wrong and reused
+     codes refused, recovery code signs in and turns it off; the QR code
+     scans).
+   - *Next:* check with the mobile apps and browser extension; then the
+     rest of step 3 (attachments, notifications) and step 4 (organizations).
 7. **Desktop client v2:** encrypted vault backups, restore and export.
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.

@@ -14,6 +14,7 @@
 		type User,
 		type VaultStatus
 	} from '#lib';
+	import TwoFactor from './TwoFactor.svelte';
 
 	// The password vault is served to the Bitwarden apps under /vault; this
 	// page sets it up and shows which apps are signed in.
@@ -203,6 +204,14 @@
 				{/each}
 			</ul>
 		{/if}
+
+		<TwoFactor
+			{status}
+			onchange={(n) => {
+				notice = n;
+				load();
+			}}
+		/>
 
 		<h2 class="section">{m.vault_master_title()}</h2>
 		<div class="card">

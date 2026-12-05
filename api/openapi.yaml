@@ -1071,6 +1071,7 @@ paths:
                   created_at: { type: string, format: date-time }
                   items: { type: integer }
                   folders: { type: integer }
+                  two_factor: { type: boolean, description: Two-step login is on }
                   kdf:
                     type: object
                     description: How the apps derive the master key
@@ -1155,6 +1156,69 @@ paths:
       responses:
         "204": { description: Changed }
         "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /vault/two-factor/setup:
+    post:
+      operationId: startVaultTwoFactor
+      summary: Start setting up two-step login (authenticator app)
+      description: |
+        Needs the master password's hash, as for `unlock-key`. Returns a new
+        secret, valid for 10 minutes, to add to an authenticator app; it
+        takes effect only when a code confirms it.
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [master_password_hash], properties: { master_password_hash: { type: string } } } } }
+      responses:
+        "200":
+          description: The secret
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [secret, uri, expires_at, qr]
+                properties:
+                  secret: { type: string, description: Base32, for typing in }
+                  uri: { type: string, description: "otpauth:// URI (the QR code's content)" }
+                  expires_at: { type: string, format: date-time }
+                  qr:
+                    type: object
+                    description: The QR code, for drawing
+                    properties:
+                      size: { type: integer, description: Modules per side }
+                      modules: { type: string, description: "size × size characters, row by row: 1 dark, 0 light" }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /vault/two-factor:
+    post:
+      operationId: enableVaultTwoFactor
+      summary: Turn on two-step login with a code from the new secret
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [code], properties: { code: { type: string } } } } }
+      responses:
+        "200":
+          description: On. The recovery code is in this response only.
+          content: { application/json: { schema: { type: object, properties: { recovery_code: { type: string } } } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+  /vault/two-factor/disable:
+    post:
+      operationId: disableVaultTwoFactor
+      summary: Turn off two-step login
+      tags: [vault]
+      security: [{ session: [] }]
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [master_password_hash], properties: { master_password_hash: { type: string } } } } }
+      responses:
+        "204": { description: Off }
         "403": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
 
@@ -1630,6 +1694,8 @@ components:
         | `invalid_notebook` | 400 | `notebook` | |
         | `not_a_photo` | 404 | | |
         | `wrong_master_password` | 403 | | |
+        | `wrong_two_factor_code` | 400 | | |
+        | `two_factor_setup_expired` | 400 | | |
         | `thumbnail_pending` | 404 | | |
         | `invalid_album_name` | 400 | `name` | `max` |
         | `too_many_albums` | 400 | | `max` |
@@ -1692,6 +1758,8 @@ components:
         - invalid_album_name
         - too_many_albums
         - wrong_master_password
+        - wrong_two_factor_code
+        - two_factor_setup_expired
 
     Error:
       type: object

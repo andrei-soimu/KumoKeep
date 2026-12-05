@@ -62,6 +62,8 @@ export type ErrorCode =
 	| 'share_password_required'
 	| 'wrong_share_password'
 	| 'wrong_master_password'
+	| 'wrong_two_factor_code'
+	| 'two_factor_setup_expired'
 	| 'invalid_share_password'
 	| 'invalid_expiry'
 	| 'too_many_shares'
@@ -232,6 +234,18 @@ export type VaultStatus = {
 	devices?: { id: string; name: string; type: string; created_at: string; last_seen_at: string }[];
 	/** How the apps derive keys from the master password (0 PBKDF2, 1 Argon2id). */
 	kdf?: VaultKdf;
+	/** Two-step login (authenticator codes) is on. */
+	two_factor?: boolean;
+};
+
+export type VaultTwoFactorSetup = {
+	/** Base32 key, for typing into an authenticator app. */
+	secret: string;
+	/** otpauth:// URI, as in the QR code. */
+	uri: string;
+	expires_at: string;
+	/** QR code: size × size modules, row by row, "1" dark. */
+	qr: { size: number; modules: string };
 };
 
 export type NotesOverview = {
@@ -417,7 +431,12 @@ export const api = {
 		unlockKey: (hash: string) =>
 			request<{ user_key: string }>('POST', '/vault/unlock-key', { master_password_hash: hash }),
 		changeMasterPassword: (change: MasterPasswordChange & { hint: string }) =>
-			request<void>('PUT', '/vault/master-password', change)
+			request<void>('PUT', '/vault/master-password', change),
+		twoFactorSetup: (hash: string) =>
+			request<VaultTwoFactorSetup>('POST', '/vault/two-factor/setup', { master_password_hash: hash }),
+		enableTwoFactor: (code: string) => request<{ recovery_code: string }>('POST', '/vault/two-factor', { code }),
+		disableTwoFactor: (hash: string) =>
+			request<void>('POST', '/vault/two-factor/disable', { master_password_hash: hash })
 	},
 
 	trash: {

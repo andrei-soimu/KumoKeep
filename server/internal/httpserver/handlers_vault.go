@@ -36,6 +36,7 @@ func (s *Server) handleVaultStatus(w http.ResponseWriter, r *http.Request) {
 		}
 		resp["email"], resp["created_at"], resp["items"], resp["folders"], resp["devices"] =
 			st.Email, st.CreatedAt, st.Items, st.Folders, devices
+		resp["two_factor"] = st.TwoFactor
 		resp["kdf"] = map[string]any{
 			"type": st.KDF.Type, "iterations": st.KDF.Iterations, "memory": st.KDF.Memory, "parallelism": st.KDF.Parallelism,
 		}
@@ -98,5 +99,57 @@ func (s *Server) handleVaultMasterPassword(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	s.auth.Audit(r.Context(), currentUser(r), "vault.master_password_changed", s.clientMeta(r), nil)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// Two-step login: set-up needs the master password (proved by its hash, as
+// above), then a code from the authenticator app turns it on.
+
+func (s *Server) handleVaultTwoFactorSetup(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Hash string `json:"master_password_hash"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	st, err := s.vault.StartTwoFactor(r.Context(), currentUser(r), req.Hash)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"secret": st.Secret, "uri": st.URI, "expires_at": st.ExpiresAt,
+		"qr": map[string]any{"size": st.QRSize, "modules": st.QRModules},
+	})
+}
+
+func (s *Server) handleVaultTwoFactorEnable(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Code string `json:"code"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	recovery, err := s.vault.EnableTwoFactor(r.Context(), currentUser(r), req.Code)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auth.Audit(r.Context(), currentUser(r), "vault.two_factor_enabled", s.clientMeta(r), nil)
+	writeJSON(w, http.StatusOK, map[string]string{"recovery_code": recovery})
+}
+
+func (s *Server) handleVaultTwoFactorDisable(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Hash string `json:"master_password_hash"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if err := s.vault.DisableTwoFactor(r.Context(), currentUser(r), req.Hash); err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auth.Audit(r.Context(), currentUser(r), "vault.two_factor_disabled", s.clientMeta(r), nil)
 	w.WriteHeader(http.StatusNoContent)
 }

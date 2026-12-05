@@ -271,15 +271,17 @@ type VaultCipher struct {
 }
 
 type VaultDevice struct {
-	ID          string
-	UserID      string
-	Identifier  string
-	Type        int64
-	Name        string
-	RefreshHash []byte
-	ExpiresAt   int64
-	CreatedAt   int64
-	LastSeenAt  int64
+	ID              string
+	UserID          string
+	Identifier      string
+	Type            int64
+	Name            string
+	RefreshHash     []byte
+	ExpiresAt       int64
+	CreatedAt       int64
+	LastSeenAt      int64
+	RememberHash    []byte
+	RememberExpires sql.NullInt64
 }
 
 type VaultFolder struct {
@@ -298,4 +300,18 @@ type VaultRegistration struct {
 type VaultSecret struct {
 	Name  string
 	Value []byte
+}
+
+type VaultTwoFactor struct {
+	UserID       string
+	TotpSecret   []byte
+	LastStep     int64
+	RecoveryHash []byte
+	CreatedAt    int64
+}
+
+type VaultTwoFactorSetup struct {
+	UserID     string
+	TotpSecret []byte
+	ExpiresAt  int64
 }
