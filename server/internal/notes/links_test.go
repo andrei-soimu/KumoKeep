@@ -34,15 +34,15 @@ func TestResolve(t *testing.T) {
 		refOf(Note{ID: "5", Path: "Travel/Plan.md", Notebook: "Travel", Title: "Plan"}),
 	}
 	for _, c := range []struct{ key, from, want string }{
-		{"name:plan", "Work", "2"},      // same notebook first
-		{"name:plan", "Home", "1"},      // else nearest the top
-		{"name:plan", "Other", "1"},     //
-		{"name:garden plan", "", "3"},   // by title
-		{"name:saturday", "Work", "4"},  // title from front matter
-		{"name:2026-05-01", "", "4"},    // or file name
-		{"path:travel/plan", "", "5"},   // a path is exact
-		{"path:plan", "Work", "1"},      //
-		{"name:nothing", "", ""},        //
+		{"name:plan", "Work", "2"},     // same notebook first
+		{"name:plan", "Home", "1"},     // else nearest the top
+		{"name:plan", "Other", "1"},    //
+		{"name:garden plan", "", "3"},  // by title
+		{"name:saturday", "Work", "4"}, // title from front matter
+		{"name:2026-05-01", "", "4"},   // or file name
+		{"path:travel/plan", "", "5"},  // a path is exact
+		{"path:plan", "Work", "1"},     //
+		{"name:nothing", "", ""},       //
 		{"path:work/garden plan", "", ""},
 	} {
 		n, ok := resolve(c.key, c.from, all)

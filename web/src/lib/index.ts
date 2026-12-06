@@ -5,6 +5,7 @@ export { newNoteFor, wikiTarget } from './notelinks';
 export * from './vaultcrypto';
 export * from './passkeys';
 export * from './activity';
+export { onChange } from './changes';
 export { m } from './paraglide/messages.js';
 export { default as LanguageSelect } from './LanguageSelect.svelte';
 export { default as AppShell } from './AppShell.svelte';

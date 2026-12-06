@@ -53,7 +53,7 @@ func (s *Server) handleTimeline(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	limit, _ := strconv.Atoi(q.Get("limit"))
 	page, err := s.photos.Timeline(r.Context(), currentUser(r), photos.TimelineOptions{
-		Album: q.Get("album"), Cursor: q.Get("cursor"), Limit: limit,
+		Album: q.Get("album"), NoAlbum: q.Get("no_album") == "true", Cursor: q.Get("cursor"), Limit: limit,
 	})
 	if err != nil {
 		s.fail(w, r, err)

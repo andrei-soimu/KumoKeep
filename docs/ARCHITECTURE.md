@@ -382,8 +382,15 @@ into translated messages:
 - Web UI (`/files/<path>`, `/trash`): browse, upload (button or drag and
   drop; resumable tus uploads in 8 MiB chunks, two at a time, with
   Replace/Skip on name conflicts), download, rename, move by dragging onto a
-  folder or breadcrumb, trash with undo, restore. The page follows
-  `/sync/events`, so changes from other devices appear without reloading.
+  folder or breadcrumb, trash with undo. The Trash page restores or deletes
+  items one at a time or selected together (shift-click for a range), and
+  empties the trash (`DELETE /api/v1/trash`), each permanent deletion after
+  a confirmation. The page follows `/sync/events`, so changes from other
+  devices appear without reloading. The sidebar shows the storage used (with
+  a meter against the quota, if there is one), kept current the same way.
+  A tab holds one event stream, shared by the sidebar and the page
+  (`web/src/lib/changes.ts`): each stream holds a connection, and browsers
+  allow six per site over HTTP/1.1.
 - **WebDAV** at `/dav/` for file managers (Dolphin, GNOME Files), rclone and
   phone apps, authenticated with app passwords. It is a thin adapter
   (`internal/dav`) over the files service, so WebDAV changes get the same
@@ -500,7 +507,8 @@ into translated messages:
   Every write is conditional on the version read, so concurrent edits produce
   conflict copies, never lost text: the web editor offers "keep both" (saves
   its text as `Title (conflict 2026-12-05 14.24)`) or "use the other version".
-- Web editor: notebooks and tags, a searchable list, Markdown with a preview
+- Web editor: notebooks and tags (a notebook is deleted by moving its
+  folder, sub-notebooks and all, to the trash, with undo), a searchable list, Markdown with a preview
   (raw HTML shown as text, relative images through the attachment endpoint,
   links to other sites in a new tab), autosave a moment after typing stops
   and on leaving the note, live updates from the event stream. Images are
@@ -546,8 +554,9 @@ into translated messages:
   the newest photo.
 - Web app: timeline grouped by month with infinite scroll, a viewer (arrow
   keys, video playback, details, map link), multi-select (shift-click for a
-  range) to add to albums, remove or trash with undo, albums, and uploads
-  into `Photos/<year>/<month>/`.
+  range) to add to albums, remove or trash with undo, albums, a filter for
+  the photos in no album (`?no_album=true`), to sort them into albums, and
+  uploads into `Photos/<year>/<month>/`.
 - The desktop client syncs `Photos/` **two-way** to a local folder, like any other
   folder. Thumbnails and the photo index are server-side only and never synced.
 - The mobile app backs up the phone's photos into `Photos/<year>/<month>/`
@@ -770,7 +779,7 @@ basis for reliable two-way sync.
 | `POST /api/v1/files/{id}/children` | Create a folder. |
 | `PATCH /api/v1/files/{id}`, `DELETE /api/v1/files/{id}` | Move/rename and delete (to trash), with optional `If-Match: "<version>"`. |
 | `GET /api/v1/files/{id}/content` | Download, with `Range`. Always an attachment with a sandboxing CSP. |
-| `GET /api/v1/trash`, `POST /api/v1/trash/{id}/restore`, `DELETE /api/v1/trash/{id}` | Trash. |
+| `GET /api/v1/trash`, `DELETE /api/v1/trash`, `POST /api/v1/trash/{id}/restore`, `DELETE /api/v1/trash/{id}` | Trash: list, empty, restore, delete permanently. |
 | tus `/api/v1/uploads` | Create or replace a file. Metadata: `parent_id`, `name`, `base_version` (0 for new), `sha256`, `mtime_ms`. |
 
 **Optimistic concurrency.** Writes name the version they were based on (uploads

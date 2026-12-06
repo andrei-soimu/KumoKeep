@@ -547,6 +547,33 @@ func (s *Service) Purge(ctx context.Context, userID, id string) error {
 	return nil
 }
 
+// EmptyTrash permanently deletes everything in the user's trash and says
+// how many items (as ListTrash lists them) went.
+func (s *Service) EmptyTrash(ctx context.Context, userID string) (int, error) {
+	n := 0
+	for {
+		// Purging a folder leaves items trashed from it before it, now listed.
+		items, err := s.ListTrash(ctx, userID)
+		if err != nil || len(items) == 0 {
+			return n, err
+		}
+		purged := 0
+		for _, it := range items {
+			if err := s.Purge(ctx, userID, it.ID); err != nil {
+				if errors.Is(err, ErrNotFound) {
+					continue // gone meanwhile
+				}
+				return n, err
+			}
+			purged++
+		}
+		if purged == 0 {
+			return n, nil
+		}
+		n += purged
+	}
+}
+
 // PurgeExpiredTrash permanently deletes items trashed longer than TrashRetention.
 func (s *Service) PurgeExpiredTrash(ctx context.Context) (int, error) {
 	rows, err := s.q.ListTrashedBefore(ctx, sql.NullInt64{Int64: s.now().Add(-TrashRetention).Unix(), Valid: true})

@@ -1,7 +1,9 @@
 <script lang="ts">
 	import type { Snippet } from 'svelte';
 	import { page } from '$app/state';
-	import type { User } from './api';
+	import { api, type Usage, type User } from './api';
+	import { onChange } from './changes';
+	import { formatBytes } from './i18n';
 	import Icon, { type IconName } from './Icon.svelte';
 	import LanguageSelect from './LanguageSelect.svelte';
 	import Logo from './Logo.svelte';
@@ -32,6 +34,23 @@
 		dismissed = true;
 		sessionStorage.setItem(reminderKey, '1');
 	}
+
+	// Storage used: read on every page and again a moment after files change.
+	let usage = $state<Usage | null>(null);
+	const usedShare = $derived(
+		usage?.quota_bytes ? Math.min(1, usage.used_bytes / usage.quota_bytes) : null
+	);
+	function readUsage() {
+		api.files
+			.usage()
+			.then((u) => (usage = u))
+			.catch(() => {});
+	}
+	$effect(() => {
+		void page.url.pathname;
+		readUsage();
+	});
+	$effect(() => onChange(readUsage, 3000));
 </script>
 
 <div class="shell">
@@ -73,6 +92,26 @@
 		</nav>
 
 		<div class="bottom">
+			{#if usage}
+				<div class="storage" class:full={usedShare !== null && usedShare >= 0.9}>
+					<span class="storage-label">
+						<Icon name="cloud" size={16} />
+						{usage.quota_bytes === null
+							? m.files_usage({ used: formatBytes(usage.used_bytes) })
+							: m.files_usage_quota({ used: formatBytes(usage.used_bytes), quota: formatBytes(usage.quota_bytes) })}
+					</span>
+					{#if usedShare !== null}
+						<span
+							class="meter"
+							role="meter"
+							aria-label={m.nav_storage()}
+							aria-valuemin={0}
+							aria-valuemax={100}
+							aria-valuenow={Math.round(usedShare * 100)}
+						><span style:width="{usedShare * 100}%"></span></span>
+					{/if}
+				</div>
+			{/if}
 			<LanguageSelect {user} />
 			<div class="user">
 				<span class="avatar" aria-hidden="true">{user.username.charAt(0).toUpperCase()}</span>
@@ -116,6 +155,11 @@
 		gap: 20px;
 		background: var(--bg-sidebar);
 		border-right: 1px solid #1c2128;
+		/* Stays in view on long pages, so its bottom (storage, account) does. */
+		position: sticky;
+		top: 0;
+		height: 100vh;
+		overflow-y: auto;
 	}
 	.content {
 		flex: 999 1 560px;
@@ -199,6 +243,33 @@
 		gap: 14px;
 		padding: 0 4px 0 8px;
 	}
+	.storage {
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
+		font-size: 12px;
+		color: var(--muted);
+	}
+	.storage-label {
+		display: flex;
+		align-items: center;
+		gap: 8px;
+	}
+	.meter {
+		display: block;
+		height: 4px;
+		border-radius: 2px;
+		background: var(--line-strong);
+		overflow: hidden;
+	}
+	.meter span {
+		display: block;
+		height: 100%;
+		background: var(--accent);
+	}
+	.full .meter span {
+		background: var(--danger);
+	}
 	.user {
 		display: flex;
 		align-items: center;
@@ -239,6 +310,8 @@
 		}
 		.sidebar {
 			flex: none;
+			position: static;
+			height: auto;
 			border-right: 0;
 			border-bottom: 1px solid #1c2128;
 		}

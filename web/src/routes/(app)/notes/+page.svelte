@@ -11,6 +11,7 @@
 		Icon,
 		m,
 		newNoteFor,
+		onChange,
 		type Note,
 		renderNote,
 		type NotesOverview,
@@ -122,6 +123,37 @@
 			return { ...nb, name: parts[parts.length - 1], depth: Math.min(parts.length - 1, 4) };
 		})
 	);
+
+	/** Moves a notebook's folder, sub-notebooks and all, to the trash. */
+	async function deleteNotebook(nb: { path: string; name: string }) {
+		const inside = (overview?.notebooks ?? [])
+			.filter((n) => n.path === nb.path || n.path.startsWith(`${nb.path}/`))
+			.reduce((sum, n) => sum + n.count, 0);
+		if (!confirm(m.notes_delete_notebook_confirm({ name: nb.name, count: inside }))) return;
+		try {
+			if (current && (current.notebook === nb.path || current.notebook.startsWith(`${nb.path}/`))) {
+				await closeNote();
+				await setParams({ note: '' });
+			}
+			const folder = await api.files.resolve(`/Notes/${nb.path}`);
+			await api.files.trash(folder.id);
+			const parent = nb.path.includes('/') ? nb.path.slice(0, nb.path.lastIndexOf('/')) : '';
+			await setParams({ notebook: parent, tag: '' });
+			loadList(true);
+			showToast(m.notes_notebook_deleted({ name: nb.name }), async () => {
+				toast = null;
+				try {
+					await api.trash.restore(folder.id);
+					await setParams({ notebook: nb.path, tag: '' });
+					loadList(true);
+				} catch (err) {
+					error = errorMessage(err);
+				}
+			});
+		} catch (err) {
+			error = errorMessage(err);
+		}
+	}
 
 	async function createNotebook(e: SubmitEvent) {
 		e.preventDefault();
@@ -429,36 +461,27 @@
 	}
 
 	// Live updates: another device or tab changed something.
-	$effect(() => {
-		const events = new EventSource('/api/v1/sync/events');
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		events.addEventListener('change', () => {
-			clearTimeout(timer);
-			timer = setTimeout(async () => {
-				loadList(true);
-				// Show a newer version of the open note, unless we're editing it
-				// (then saving reports the conflict).
-				if (!current || dirty || saving) return;
-				try {
-					const res = await api.notes.get(current.id);
-					if (current?.id !== res.note.id) return;
-					linkedFrom = res.linked_from; // other notes changed
-					if (res.note.version !== current.version && !dirty) {
-						current = res.note;
-						text = saved = res.content;
-						titleValue = res.note.title;
-					}
-					setLinks(res.note); // a linked note may have been made or renamed
-				} catch {
-					/* gone: the list shows it */
+	$effect(() =>
+		onChange(async () => {
+			loadList(true);
+			// Show a newer version of the open note, unless we're editing it
+			// (then saving reports the conflict).
+			if (!current || dirty || saving) return;
+			try {
+				const res = await api.notes.get(current.id);
+				if (current?.id !== res.note.id) return;
+				linkedFrom = res.linked_from; // other notes changed
+				if (res.note.version !== current.version && !dirty) {
+					current = res.note;
+					text = saved = res.content;
+					titleValue = res.note.title;
 				}
-			}, 400);
-		});
-		return () => {
-			clearTimeout(timer);
-			events.close();
-		};
-	});
+				setLinks(res.note); // a linked note may have been made or renamed
+			} catch {
+				/* gone: the list shows it */
+			}
+		}, 400)
+	);
 
 	beforeNavigate(({ willUnload, cancel }) => {
 		if (!dirty) return;
@@ -646,15 +669,26 @@
 			</form>
 		{/if}
 		{#each notebookTree as nb (nb.path)}
-			<button
-				type="button"
-				class="filter d{nb.depth}"
-				class:active={notebook === nb.path}
-				onclick={() => setParams({ notebook: nb.path, tag: '' })}
-			>
-				<Icon name="folder" size={16} /><span class="label">{nb.name}</span>
-				{#if nb.count}<span class="count">{nb.count}</span>{/if}
-			</button>
+			<div class="nb-row">
+				<button
+					type="button"
+					class="filter d{nb.depth}"
+					class:active={notebook === nb.path}
+					onclick={() => setParams({ notebook: nb.path, tag: '' })}
+				>
+					<Icon name="folder" size={16} /><span class="label">{nb.name}</span>
+					{#if nb.count}<span class="count">{nb.count}</span>{/if}
+				</button>
+				{#if notebook === nb.path}
+					<button
+						type="button"
+						class="icon-btn small nb-delete"
+						title={m.notes_delete_notebook({ name: nb.name })}
+						aria-label={m.notes_delete_notebook({ name: nb.name })}
+						onclick={() => deleteNotebook(nb)}><Icon name="trash" size={14} /></button
+					>
+				{/if}
+			</div>
 		{/each}
 
 		{#if overview?.tags.length}
@@ -957,6 +991,22 @@
 	.filter.active {
 		background: var(--selected);
 		color: var(--text);
+	}
+	.nb-row {
+		position: relative;
+	}
+	/* Over the count, which the selected notebook's row makes room for. */
+	.nb-delete {
+		position: absolute;
+		right: 4px;
+		top: 50%;
+		transform: translateY(-50%);
+	}
+	.nb-row:has(.nb-delete) .filter {
+		padding-right: 36px;
+	}
+	.nb-delete:hover {
+		color: var(--danger);
 	}
 	.filter :global(.icon) {
 		color: var(--muted);

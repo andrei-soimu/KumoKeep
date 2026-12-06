@@ -116,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/files/{id}/children", s.requireScope(auth.ScopeFiles, s.handleCreateChild))
 	api.Handle("GET /api/v1/files/{id}/content", s.requireScope(auth.ScopeFiles, s.handleDownload))
 	api.Handle("GET /api/v1/trash", s.requireScope(auth.ScopeFiles, s.handleListTrash))
+	api.Handle("DELETE /api/v1/trash", s.requireScope(auth.ScopeFiles, s.handleEmptyTrash))
 	api.Handle("POST /api/v1/trash/{id}/restore", s.requireScope(auth.ScopeFiles, s.handleRestore))
 	api.Handle("DELETE /api/v1/trash/{id}", s.requireScope(auth.ScopeFiles, s.handlePurge))
 	api.Handle("GET /api/v1/usage", s.requireScope(auth.ScopeFiles, s.handleUsage))

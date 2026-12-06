@@ -558,7 +558,7 @@ export const api = {
 	},
 
 	photos: {
-		timeline: (opts: { cursor?: string; album?: string; limit?: number } = {}) => {
+		timeline: (opts: { cursor?: string; album?: string; no_album?: boolean; limit?: number } = {}) => {
 			const qs = new URLSearchParams(
 				Object.entries(opts)
 					.filter(([, v]) => v)
@@ -634,6 +634,8 @@ export const api = {
 	trash: {
 		list: () => request<{ items: TrashItem[] }>('GET', '/trash'),
 		restore: (id: string) => request<FileNode>('POST', `/trash/${enc(id)}/restore`),
-		purge: (id: string) => request<void>('DELETE', `/trash/${enc(id)}`)
+		purge: (id: string) => request<void>('DELETE', `/trash/${enc(id)}`),
+		/** Permanently deletes everything in the trash. */
+		empty: () => request<{ deleted: number }>('DELETE', '/trash')
 	}
 };

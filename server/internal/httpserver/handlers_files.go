@@ -237,6 +237,15 @@ func (s *Server) handleRestore(w http.ResponseWriter, r *http.Request) {
 	s.writeNode(w, http.StatusOK, n)
 }
 
+func (s *Server) handleEmptyTrash(w http.ResponseWriter, r *http.Request) {
+	n, err := s.files.EmptyTrash(r.Context(), currentUser(r))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]int{"deleted": n})
+}
+
 func (s *Server) handlePurge(w http.ResponseWriter, r *http.Request) {
 	if err := s.files.Purge(r.Context(), currentUser(r), r.PathValue("id")); err != nil {
 		s.fail(w, r, err)

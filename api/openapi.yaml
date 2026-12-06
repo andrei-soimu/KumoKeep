@@ -1051,6 +1051,20 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: "#/components/schemas/TrashItem" } }
+    delete:
+      operationId: emptyTrash
+      summary: Permanently delete everything in the trash
+      tags: [files]
+      responses:
+        "200":
+          description: Emptied
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [deleted]
+                properties:
+                  deleted: { type: integer, description: Items deleted, as the trash lists them. }
 
   /trash/{id}/restore:
     parameters: [{ $ref: "#/components/parameters/NodeId" }]
@@ -1304,6 +1318,7 @@ paths:
       tags: [photos]
       parameters:
         - { name: album, in: query, schema: { type: string, format: uuid }, description: Only this album's photos. }
+        - { name: no_album, in: query, schema: { type: boolean }, description: Only photos in no album; not with `album`. }
         - { name: cursor, in: query, schema: { type: string }, description: '`next` from the previous page.' }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
       responses:

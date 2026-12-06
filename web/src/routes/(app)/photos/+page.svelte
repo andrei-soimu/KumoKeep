@@ -6,6 +6,7 @@
 		errorMessage,
 		Icon,
 		m,
+		onChange,
 		uploads,
 		type Album,
 		type Photo
@@ -13,8 +14,10 @@
 	import PhotoGrid from '#lib/PhotoGrid.svelte';
 	import PhotoViewer from '#lib/PhotoViewer.svelte';
 
-	// ?view=albums lists albums; ?album=<id> shows one; otherwise the timeline.
+	// ?view=albums lists albums; ?album=<id> shows one; otherwise the timeline,
+	// with ?filter=no-album only the photos in no album.
 	const albumId = $derived(page.url.searchParams.get('album') ?? '');
+	const noAlbum = $derived(!albumId && page.url.searchParams.get('filter') === 'no-album');
 	const view = $derived(albumId ? 'album' : page.url.searchParams.get('view') === 'albums' ? 'albums' : 'timeline');
 
 	let photos = $state<Photo[]>([]);
@@ -56,7 +59,13 @@
 		}
 		try {
 			const [res, al] = await Promise.all([
-				view === 'albums' ? null : api.photos.timeline({ album: albumId, limit: quiet ? Math.min(Math.max(photos.length, 200), 500) : 200 }),
+				view === 'albums'
+					? null
+					: api.photos.timeline({
+							album: albumId,
+							no_album: noAlbum,
+							limit: quiet ? Math.min(Math.max(photos.length, 200), 500) : 200
+						}),
 				api.albums.list()
 			]);
 			if (s !== seq) return;
@@ -80,7 +89,7 @@
 		loadingMore = true;
 		const s = seq;
 		try {
-			const res = await api.photos.timeline({ album: albumId, cursor: next });
+			const res = await api.photos.timeline({ album: albumId, no_album: noAlbum, cursor: next });
 			if (s !== seq) return;
 			photos = [...photos, ...res.photos];
 			next = res.next;
@@ -94,6 +103,7 @@
 	$effect(() => {
 		void view;
 		void albumId;
+		void noAlbum;
 		selected = new Set();
 		viewing = null;
 		renaming = confirmDelete = false;
@@ -102,18 +112,7 @@
 
 	// New or changed files: re-read. While photos are being prepared, check
 	// back now and then (making thumbnails doesn't change any file).
-	$effect(() => {
-		const events = new EventSource('/api/v1/sync/events');
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		events.addEventListener('change', () => {
-			clearTimeout(timer);
-			timer = setTimeout(() => load(true), 2500);
-		});
-		return () => {
-			clearTimeout(timer);
-			events.close();
-		};
-	});
+	$effect(() => onChange(() => load(true), 2500));
 	$effect(() => {
 		if (processing === 0 || view === 'albums') return;
 		const t = setTimeout(() => load(true), 3000);
@@ -156,6 +155,7 @@
 			albums = albums.map((x) => (x.id === a.id ? a : x));
 			showToast(m.photos_added({ album: a.name }));
 			selected = new Set();
+			if (noAlbum) photos = photos.filter((p) => !ids.includes(p.id)); // now in one
 		} catch (err) {
 			error = errorMessage(err);
 		}
@@ -269,6 +269,11 @@
 				<a href="/photos" aria-current={view === 'timeline' ? 'page' : undefined}>{m.photos_timeline()}</a>
 				<a href="?view=albums" aria-current={view === 'albums' ? 'page' : undefined}>{m.photos_albums()}</a>
 			</nav>
+			{#if view === 'timeline'}
+				<button type="button" class="chip" aria-pressed={noAlbum} onclick={() => goto(noAlbum ? '/photos' : '?filter=no-album')}>
+					{#if noAlbum}<Icon name="check" size={14} />{/if}{m.photos_no_album()}
+				</button>
+			{/if}
 		{/if}
 		<span class="spacer"></span>
 		{#if processing > 0 && view !== 'albums'}
@@ -345,6 +350,8 @@
 			<div class="empty">
 				{#if view === 'album'}
 					<p class="muted">{m.photos_album_empty()}</p>
+				{:else if noAlbum}
+					<p class="muted">{m.photos_no_album_empty()}</p>
 				{:else}
 					<h2>{m.photos_empty_title()}</h2>
 					<p class="muted">{m.photos_empty_body()}</p>
@@ -460,6 +467,28 @@
 	}
 	.spacer {
 		flex: 1;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 12px;
+		border: 1px solid var(--line-strong);
+		border-radius: 15px;
+		background: none;
+		color: var(--text-2);
+		font: 400 13px var(--font);
+		cursor: pointer;
+	}
+	.chip:hover {
+		color: var(--text);
+		background: var(--raised-hover);
+	}
+	.chip[aria-pressed='true'] {
+		border-color: var(--accent);
+		background: var(--selected);
+		color: var(--text);
 	}
 	.small {
 		font-size: 12px;

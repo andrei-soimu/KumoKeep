@@ -10,10 +10,10 @@
 		getLocale,
 		Icon,
 		m,
+		onChange,
 		ShareDialog,
 		uploads,
-		type FileNode,
-		type Usage
+		type FileNode
 	} from '#lib';
 
 	// /files/Photos/2026 shows the folder "/Photos/2026".
@@ -22,7 +22,6 @@
 
 	let folder = $state<FileNode | null>(null);
 	let children = $state<FileNode[]>([]);
-	let usage = $state<Usage | null>(null);
 	let loading = $state(true);
 	let error = $state('');
 	let toast = $state<{ text: string; undo?: () => void } | null>(null);
@@ -92,7 +91,6 @@
 		} finally {
 			if (seq === loadSeq) loading = false;
 		}
-		api.files.usage().then((u) => (usage = u)).catch(() => {});
 	}
 
 	$effect(() => {
@@ -103,18 +101,7 @@
 	});
 
 	// Live updates: the server says "something changed", we re-read the folder.
-	$effect(() => {
-		const events = new EventSource('/api/v1/sync/events');
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		events.addEventListener('change', () => {
-			clearTimeout(timer);
-			timer = setTimeout(() => load(folderPath, true), 250);
-		});
-		return () => {
-			clearTimeout(timer);
-			events.close();
-		};
-	});
+	$effect(() => onChange(() => load(folderPath, true), 250));
 
 	function showToast(text: string, undo?: () => void) {
 		clearTimeout(toastTimer);
@@ -275,13 +262,6 @@
 			{/each}
 		</nav>
 		<div class="actions">
-			{#if usage}
-				<span class="usage">
-					{usage.quota_bytes === null
-						? m.files_usage({ used: formatBytes(usage.used_bytes) })
-						: m.files_usage_quota({ used: formatBytes(usage.used_bytes), quota: formatBytes(usage.quota_bytes) })}
-				</span>
-			{/if}
 			<button type="button" class="btn" onclick={startCreate} disabled={!folder}>
 				<Icon name="folderPlus" />{m.files_new_folder()}
 			</button>
@@ -466,11 +446,6 @@
 		display: flex;
 		align-items: center;
 		gap: 8px;
-	}
-	.usage {
-		font-size: 13px;
-		color: var(--muted);
-		margin-right: 4px;
 	}
 	.list {
 		width: 100%;

@@ -178,6 +178,13 @@ func TestPhotosFlow(t *testing.T) {
 	if r := e.do(t, "POST", "/api/v1/albums/"+album.ID+"/photos/remove", `{"ids":["`+plainID+`"]}`, nil); decodeJSONBody[albumDTO](t, r).Count != 1 {
 		t.Fatalf("remove from album")
 	}
+	// Photos in no album: the two not in "Lake".
+	if got := e.timeline(t, "?no_album=true"); len(got.Photos) != 2 || slices.ContainsFunc(got.Photos, func(p photoDTO) bool { return p.ID == tripID }) {
+		t.Fatalf("no album: %+v", got)
+	}
+	if r := e.do(t, "GET", "/api/v1/photos?no_album=true&album="+album.ID, "", nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("album and no_album: %d", r.StatusCode)
+	}
 
 	// Trashing the file drops it and its thumbnails.
 	if r := e.do(t, "DELETE", "/api/v1/files/"+tripID, "", nil); r.StatusCode != 204 {

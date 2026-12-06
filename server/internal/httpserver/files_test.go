@@ -219,6 +219,20 @@ func TestFilesAPIFlow(t *testing.T) {
 	if usage["used_bytes"] != float64(5) || usage["quota_bytes"] != nil {
 		t.Fatalf("usage: %v", usage)
 	}
+
+	// Emptying the trash deletes what's in it, nothing else.
+	if r := e.do(t, "DELETE", "/api/v1/files/"+fid, "", nil); r.StatusCode != 204 {
+		t.Fatalf("trash again: %d", r.StatusCode)
+	}
+	r = e.do(t, "DELETE", "/api/v1/trash", "", nil)
+	if got := decodeJSONBody[map[string]int](t, r); r.StatusCode != 200 || got["deleted"] != 1 {
+		t.Fatalf("empty trash: %d %v", r.StatusCode, got)
+	}
+	trash = decodeJSONBody[struct{ Items []trashDTO }](t, e.do(t, "GET", "/api/v1/trash", "", nil))
+	kids = decodeJSONBody[struct{ Children []nodeDTO }](t, e.do(t, "GET", "/api/v1/files/"+root+"/children", "", nil))
+	if len(trash.Items) != 0 || len(kids.Children) != 1 || kids.Children[0].Name != "Docs" {
+		t.Fatalf("after emptying: trash %+v, root %+v", trash, kids)
+	}
 }
 
 func TestSyncSnapshotChangesAndEvents(t *testing.T) {

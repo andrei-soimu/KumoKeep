@@ -50,6 +50,7 @@ var (
 	ErrNotAPhoto        = apperr.New("not_a_photo", "this file isn't a photo or video in the Photos folder")
 	ErrThumbnailPending = apperr.New("thumbnail_pending", "the thumbnail isn't ready yet")
 	ErrInvalidCursor    = apperr.New("invalid_cursor", "invalid timeline cursor")
+	ErrAlbumAndNoAlbum  = apperr.New("bad_request", "album and no_album can't be used together")
 )
 
 type Service struct {
@@ -386,9 +387,10 @@ func scanPhoto(row interface{ Scan(...any) error }) (Photo, error) {
 
 // TimelineOptions selects a page of the timeline.
 type TimelineOptions struct {
-	Album  string // only this album's photos
-	Cursor string // from the previous page; '' for the newest
-	Limit  int
+	Album   string // only this album's photos
+	NoAlbum bool   // only photos in no album
+	Cursor  string // from the previous page; '' for the newest
+	Limit   int
 }
 
 // Page is a page of photos, newest first.
@@ -414,6 +416,9 @@ func (s *Service) Timeline(ctx context.Context, userID string, opt TimelineOptio
 	if err := s.catchUp(ctx, userID); err != nil {
 		return Page{}, err
 	}
+	if opt.Album != "" && opt.NoAlbum {
+		return Page{}, ErrAlbumAndNoAlbum
+	}
 	limit := opt.Limit
 	if limit <= 0 || limit > maxPage {
 		limit = pageSize
@@ -429,6 +434,9 @@ func (s *Service) Timeline(ctx context.Context, userID string, opt TimelineOptio
 	}
 	q += ` WHERE p.user_id = ?`
 	args = append(args, userID)
+	if opt.NoAlbum {
+		q += ` AND NOT EXISTS (SELECT 1 FROM album_items i WHERE i.node_id = p.node_id)`
+	}
 	if opt.Cursor != "" {
 		ms, id, err := decodeCursor(opt.Cursor)
 		if err != nil {

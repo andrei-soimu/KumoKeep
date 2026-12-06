@@ -268,6 +268,43 @@ func TestPurgeKeepsSeparatelyTrashedChildren(t *testing.T) {
 	}
 }
 
+func TestEmptyTrash(t *testing.T) {
+	e := newEnv(t)
+	u, bob := e.user("alice"), e.user("bob")
+	dir := e.mkdir(u, e.root(u).ID, "Folder")
+	a := e.mustUpload(u, dir.ID, "a.txt", "inside, trashed first", 0)
+	b := e.mustUpload(u, e.root(u).ID, "b.txt", "top", 0)
+	kept := e.mustUpload(u, e.root(u).ID, "kept.txt", "not trashed", 0)
+	other := e.mustUpload(bob, e.root(bob).ID, "bob.txt", "bob's", 0)
+	for _, id := range []string{a.ID, dir.ID, b.ID} {
+		if err := e.s.Trash(ctx, u, id, 0); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := e.s.Trash(ctx, bob, other.ID, 0); err != nil {
+		t.Fatal(err)
+	}
+	n, err := e.s.EmptyTrash(ctx, u)
+	if err != nil || n != 3 {
+		t.Fatalf("empty: %d %v", n, err)
+	}
+	if items, _ := e.s.ListTrash(ctx, u); len(items) != 0 {
+		t.Fatalf("left in the trash: %v", items)
+	}
+	if _, err := e.s.Get(ctx, u, kept.ID); err != nil {
+		t.Fatalf("a file not in the trash went: %v", err)
+	}
+	if used, _, _ := e.s.Usage(ctx, u); used != kept.Size {
+		t.Fatalf("usage after emptying: %d", used)
+	}
+	if items, _ := e.s.ListTrash(ctx, bob); len(items) != 1 {
+		t.Fatalf("another user's trash: %v", items)
+	}
+	if n, err := e.s.EmptyTrash(ctx, u); err != nil || n != 0 {
+		t.Fatalf("empty again: %d %v", n, err)
+	}
+}
+
 func TestPruneJournal(t *testing.T) {
 	e := newEnv(t)
 	u := e.user("alice")
