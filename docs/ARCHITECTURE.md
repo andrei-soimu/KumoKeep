@@ -382,7 +382,11 @@ into translated messages:
 - Web UI (`/files/<path>`, `/trash`): browse, upload (button or drag and
   drop; resumable tus uploads in 8 MiB chunks, two at a time, with
   Replace/Skip on name conflicts), download, rename, move by dragging onto a
-  folder or breadcrumb, trash with undo. The Trash page restores or deletes
+  folder or breadcrumb, trash with undo. Clicking a file asks before
+  downloading it (the download button doesn't). The `Notes` and `Photos`
+  folders, which have their own pages, are left out of the top level unless
+  "Show Notes and Photos" is on (remembered in the browser); they're still
+  there for sync and WebDAV, and reachable by path. The Trash page restores or deletes
   items one at a time or selected together (shift-click for a range), and
   empties the trash (`DELETE /api/v1/trash`), each permanent deletion after
   a confirmation. The page follows `/sync/events`, so changes from other

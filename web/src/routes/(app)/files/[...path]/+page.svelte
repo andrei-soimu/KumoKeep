@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
+	import { tick } from 'svelte';
 	import {
 		api,
 		ApiError,
@@ -36,6 +37,33 @@
 	let fileInput: HTMLInputElement | undefined = $state();
 	let sharing = $state<FileNode | null>(null);
 
+	// Notes and Photos have their own pages, so their folders are left out of
+	// the top of Files unless asked for (they're still reachable by path,
+	// e.g. from a photo's details).
+	const APP_FOLDERS = ['Notes', 'Photos'];
+	const SHOW_APP_FOLDERS = 'kk-files-app-folders';
+	let showAppFolders = $state(false);
+	$effect(() => {
+		showAppFolders = localStorage.getItem(SHOW_APP_FOLDERS) === '1';
+	});
+	function toggleAppFolders() {
+		showAppFolders = !showAppFolders;
+		localStorage.setItem(SHOW_APP_FOLDERS, showAppFolders ? '1' : '0');
+	}
+	const atRoot = $derived(folder?.path === '/');
+	const hasAppFolders = $derived(atRoot && children.some((c) => c.kind === 'dir' && APP_FOLDERS.includes(c.name)));
+
+	// Clicking a file asks before downloading it.
+	let confirming = $state<FileNode | null>(null);
+	let confirmDialog: HTMLDialogElement | undefined = $state();
+	async function askDownload(e: MouseEvent, n: FileNode) {
+		if (e.ctrlKey || e.metaKey || e.shiftKey) return; // the browser's own handling
+		e.preventDefault();
+		confirming = n;
+		await tick();
+		if (confirmDialog && !confirmDialog.open) confirmDialog.showModal();
+	}
+
 	function hrefFor(path: string): string {
 		return '/files' + path.split('/').map(encodeURIComponent).join('/').replace(/\/$/, '');
 	}
@@ -43,7 +71,10 @@
 	// Locale-aware, numbers in order ("2" before "10"), folders first.
 	const sorted = $derived.by(() => {
 		const collator = new Intl.Collator(getLocale(), { numeric: true, sensitivity: 'base' });
-		return [...children].sort(
+		const shown = atRoot && !showAppFolders
+			? children.filter((c) => !(c.kind === 'dir' && APP_FOLDERS.includes(c.name)))
+			: children;
+		return [...shown].sort(
 			(a, b) => (a.kind === b.kind ? 0 : a.kind === 'dir' ? -1 : 1) || collator.compare(a.name, b.name)
 		);
 	});
@@ -262,6 +293,11 @@
 			{/each}
 		</nav>
 		<div class="actions">
+			{#if hasAppFolders}
+				<button type="button" class="chip" aria-pressed={showAppFolders} onclick={toggleAppFolders}>
+					{#if showAppFolders}<Icon name="check" size={14} />{/if}{m.files_show_app_folders()}
+				</button>
+			{/if}
 			<button type="button" class="btn" onclick={startCreate} disabled={!folder}>
 				<Icon name="folderPlus" />{m.files_new_folder()}
 			</button>
@@ -347,7 +383,7 @@
 							{:else if n.kind === 'dir'}
 								<a class="name" href={hrefFor(n.path)}><Icon name="folder" class="dir-icon" />{n.name}</a>
 							{:else}
-								<a class="name" href={api.files.contentUrl(n.id)} download={n.name}>
+								<a class="name" href={api.files.contentUrl(n.id)} download={n.name} onclick={(e) => askDownload(e, n)}>
 									<Icon name={kindIcon(n)} />{n.name}
 								</a>
 							{/if}
@@ -393,6 +429,30 @@
 </section>
 
 <ShareDialog node={sharing} onclose={() => (sharing = null)} />
+
+<dialog class="confirm" bind:this={confirmDialog} onclose={() => {
+		// A close that lands after the dialog reopened for another file.
+		if (!confirmDialog?.open) confirming = null;
+	}}
+	aria-labelledby="dl-title"
+>
+	{#if confirming}
+		{@const n = confirming}
+		<div class="confirm-file">
+			<Icon name={kindIcon(n)} size={28} />
+			<div>
+				<h2 id="dl-title">{m.files_download_confirm({ name: n.name })}</h2>
+				<p class="muted">{formatBytes(n.size)} · {modified(n)}</p>
+			</div>
+		</div>
+		<div class="confirm-actions">
+			<button type="button" class="btn btn-ghost" onclick={() => confirmDialog?.close()}>{m.files_cancel()}</button>
+			<a class="btn btn-primary" href={api.files.contentUrl(n.id)} download={n.name} onclick={() => confirmDialog?.close()}>
+				<Icon name="download" />{m.files_download()}
+			</a>
+		</div>
+	{/if}
+</dialog>
 
 {#if toast}
 	<div class="toast" role="status">
@@ -585,5 +645,62 @@
 		.row-actions {
 			opacity: 1;
 		}
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 6px;
+		height: 30px;
+		padding: 0 12px;
+		border: 1px solid var(--line-strong);
+		border-radius: 15px;
+		background: none;
+		color: var(--text-2);
+		font: 400 13px var(--font);
+		cursor: pointer;
+	}
+	.chip:hover {
+		color: var(--text);
+		background: var(--raised-hover);
+	}
+	.chip[aria-pressed='true'] {
+		border-color: var(--accent);
+		background: var(--selected);
+		color: var(--text);
+	}
+	.confirm {
+		width: min(440px, calc(100vw - 32px));
+		padding: 20px;
+		border-radius: 16px;
+		border: 1px solid var(--line-strong);
+		background: var(--surface);
+		color: var(--text);
+		box-shadow: 0 24px 64px rgb(0 0 0 / 0.5);
+	}
+	.confirm::backdrop {
+		background: rgb(0 0 0 / 0.55);
+	}
+	.confirm-file {
+		display: flex;
+		align-items: flex-start;
+		gap: 14px;
+	}
+	.confirm-file > div {
+		min-width: 0;
+	}
+	.confirm h2 {
+		font-size: 16px;
+		font-weight: 700;
+		word-break: break-word;
+	}
+	.confirm-file .muted {
+		margin-top: 4px;
+		font-size: 13px;
+	}
+	.confirm-actions {
+		display: flex;
+		justify-content: flex-end;
+		gap: 8px;
+		margin-top: 20px;
 	}
 </style>
