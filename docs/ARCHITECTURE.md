@@ -539,9 +539,12 @@ not publish a spec for third-party servers.
   favorite are each user's own (`vault_cipher_prefs`), since a shared item
   has several readers. An edit made from an out-of-date copy (`lastKnownRevisionDate`) is
   refused, so the app syncs instead of overwriting. Supported: sync, items
-  (create, edit, move, favorite, trash, restore, delete, bulk operations,
-  import, purge), folders, profile, revision date, devices, known-device
-  check, config, domains (empty). Browser extensions get CORS for their
+  (create, edit, move, favorite, archive, trash, restore, delete, bulk
+  operations, import, purge), folders, profile, revision date, devices
+  (the list, and an app's own entry by its identifier), known-device
+  check, config, domains (empty). Archiving is each user's own, like
+  folder and favorite (`archived_ms` in `vault_cipher_prefs`); items in
+  the trash can't be archived. Browser extensions get CORS for their
   `chrome-extension://`-style origins, and `/vault` is exempt from the
   cookie CSRF check (it never uses cookies).
 - **Account settings live on the Passwords page**, not in the apps: the
@@ -649,9 +652,23 @@ not publish a spec for third-party servers.
   clients" is fine. Do not copy code from Bitwarden's server (AGPL + Bitwarden
   License); implement from client behaviour and public documentation.
 - The apps only talk to HTTPS servers, even on localhost: test behind a TLS
-  proxy (Caddy in production).
+  proxy (Caddy in production). The Android app trusts CA certificates the
+  user installed, so a test CA works on the emulator (the emulator reaches
+  the computer at `10.0.2.2`). The browser extension can be driven in a
+  throwaway headless Chromium profile (`--load-extension`, plus
+  `--ignore-certificate-errors` for a test certificate), but needs a
+  normal Chrome user agent: it takes `HeadlessChrome` for Safari and its
+  background worker hangs. Locking or signing out reloads the extension,
+  which a command-line-loaded extension doesn't survive: restart the
+  browser on the same profile.
+- Tested with the official clients: CLI 2026.11.1, Android app 2026.11.1
+  (the F-Droid build) and Chrome extension 2026.11.0.
+- The Android app doesn't use the notifications hub: it syncs when opened,
+  on Sync now, and on pull to refresh when that's turned on. Its request
+  for Bitwarden's subscription page (`/account/billing/...`) gets a 404,
+  which it ignores.
 - Risk: client updates can change the protocol. Track Vaultwarden releases and
-  pin a tested client-version range in the docs.
+  update the tested versions above.
 
 ## Sync API
 
@@ -1289,7 +1306,13 @@ Environment variables (a config file may be added later):
      the CLI: the org and its collection decrypt, an item moved into it
      shows and decrypts for the other member after they accept, and their
      edit reaches the owner).
-   - *Next:* check with the mobile apps and browser extension.
+   - *Done:* checked with the Android app and the Chrome extension (see
+     the tested versions under [Password manager](#password-manager)):
+     creating the account from the app, sign-in, sync, items with TOTP,
+     folders, edits both ways, devices, live updates to the extension,
+     lock, unlock and sign-out. Added what they needed: the Devices page's
+     own-device lookup, and archiving items.
+   - *Later:* the iOS app and the desktop app.
 7. **Desktop client v2:**
    - *Done:* encrypted vault backups (daily, kept 30 days then monthly for a
      year), export to the apps' import format (password-protected or plain)

@@ -43,6 +43,7 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("PUT "+api("/settings/domains"), a(s.handleDomains))
 	mux.HandleFunc("POST "+api("/settings/domains"), a(s.handleDomains))
 	mux.HandleFunc("GET "+api("/devices"), a(s.handleDevices))
+	mux.HandleFunc("GET "+api("/devices/identifier/{id}"), a(s.handleDeviceByIdentifier))
 	mux.HandleFunc("PUT "+api("/devices/identifier/{id}/token"), a(s.handleOK))
 	mux.HandleFunc("PUT "+api("/devices/identifier/{id}/clear-token"), a(s.handleOK))
 	for _, p := range []string{"/sends", "/emergency-access/trusted", "/emergency-access/granted",
@@ -79,6 +80,10 @@ func (s *Service) Handler() http.Handler {
 	mux.HandleFunc("POST "+api("/ciphers/import"), a(s.handleImport))
 	mux.HandleFunc("POST "+api("/ciphers/purge"), a(s.handlePurge))
 	mux.HandleFunc("PUT "+api("/ciphers/move"), a(s.handleMove))
+	mux.HandleFunc("PUT "+api("/ciphers/archive"), a(s.handleArchive(true)))
+	mux.HandleFunc("PUT "+api("/ciphers/unarchive"), a(s.handleArchive(false)))
+	mux.HandleFunc("PUT "+api("/ciphers/{id}/archive"), a(s.handleArchive(true)))
+	mux.HandleFunc("PUT "+api("/ciphers/{id}/unarchive"), a(s.handleArchive(false)))
 	mux.HandleFunc("POST "+api("/ciphers/move"), a(s.handleMove))
 	mux.HandleFunc("PUT "+api("/ciphers/delete"), a(s.handleBulk(softDelete)))
 	mux.HandleFunc("POST "+api("/ciphers/delete"), a(s.handleBulk(hardDelete)))
@@ -291,12 +296,37 @@ func (s *Service) handleDevices(w http.ResponseWriter, r *http.Request, au authe
 	}
 	var out []any
 	for _, d := range devices {
-		out = append(out, map[string]any{
-			"id": d.ID, "name": d.Name, "type": d.Type, "identifier": d.Identifier,
-			"creationDate": date(d.CreatedAt), "isTrusted": false, "object": "device",
-		})
+		out = append(out, d.json())
 	}
 	writeJSON(w, http.StatusOK, list(out))
+}
+
+// handleDeviceByIdentifier is how the apps find their own entry on their
+// Devices page.
+func (s *Service) handleDeviceByIdentifier(w http.ResponseWriter, r *http.Request, au authed) {
+	d, err := scanDevice(s.db.QueryRowContext(r.Context(),
+		`SELECT `+deviceColumns+` FROM vault_devices WHERE user_id = ? AND identifier = ?`,
+		au.Account.UserID, r.PathValue("id")))
+	if errors.Is(err, sql.ErrNoRows) {
+		err = errNotFound
+	}
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, d.json())
+}
+
+// json is a device as the apps' Devices page reads it. Devices are never
+// trusted (no login with device), so there are no device keys.
+func (d device) json() map[string]any {
+	return map[string]any{
+		"id": d.ID, "userId": d.UserID, "name": d.Name, "type": d.Type, "identifier": d.Identifier,
+		"creationDate": date(d.CreatedAt), "revisionDate": date(d.LastSeenAt),
+		"lastActivityDate": date(d.LastSeenAt), "isTrusted": false,
+		"encryptedUserKey": nil, "encryptedPublicKey": nil, "devicePendingAuthRequest": nil,
+		"object": "device",
+	}
 }
 
 func (s *Service) devices(ctx context.Context, userID string) ([]device, error) {

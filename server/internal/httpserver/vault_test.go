@@ -138,6 +138,18 @@ func TestVaultFlow(t *testing.T) {
 	if err != nil || string(userKey.Bytes()) != string(a.UserKey.Bytes()) {
 		t.Fatalf("unlock: %v", err)
 	}
+
+	// The apps' Devices page: the list, and this device by its identifier.
+	_, devs := e.vaultJSON(t, "GET", "/api/devices", nil, access)
+	if d := devs["data"].([]any); len(d) != 1 || d[0].(map[string]any)["identifier"] != "dev-1" || d[0].(map[string]any)["lastActivityDate"] == nil {
+		t.Fatalf("devices: %v", devs)
+	}
+	if r, d := e.vaultJSON(t, "GET", "/api/devices/identifier/dev-1", nil, access); r.StatusCode != 200 || d["name"] != "linux" || d["object"] != "device" {
+		t.Fatalf("device by identifier: %d %v", r.StatusCode, d)
+	}
+	if r, _ := e.vaultJSON(t, "GET", "/api/devices/identifier/someone-else", nil, access); r.StatusCode != 404 {
+		t.Fatalf("unknown device: %d", r.StatusCode)
+	}
 	der, err := vaulttest.Decrypt(userKey, tok["PrivateKey"].(string))
 	if _, err2 := x509.ParsePKCS8PrivateKey(der); err != nil || err2 != nil {
 		t.Fatalf("private key: %v %v", err, err2)
@@ -219,6 +231,35 @@ func TestVaultFlow(t *testing.T) {
 	if _, rest := e.vaultJSON(t, "PUT", "/api/ciphers/"+id+"/restore", nil, access); rest["deletedDate"] != nil {
 		t.Fatalf("restore: %v", rest)
 	}
+
+	// Archive: one item (the mobile app) and several (the browser
+	// extension); an edit keeps it archived; items in the trash can't be.
+	if r, a := e.vaultJSON(t, "PUT", "/api/ciphers/"+id+"/archive", nil, access); r.StatusCode != 200 || a["archivedDate"] == nil || a["id"] != id || a["favorite"] != true {
+		t.Fatalf("archive: %d %v", r.StatusCode, a)
+	}
+	_, sync = e.vaultJSON(t, "GET", "/api/sync", nil, access)
+	if c := sync["ciphers"].([]any)[0].(map[string]any); c["archivedDate"] == nil {
+		t.Fatalf("archived in sync: %v", c)
+	}
+	if _, p := e.vaultJSON(t, "PUT", "/api/ciphers/"+id+"/partial", map[string]any{"folderId": nil, "favorite": true}, access); p["archivedDate"] == nil {
+		t.Fatalf("partial unarchived: %v", p)
+	}
+	r, un := e.vaultJSON(t, "PUT", "/api/ciphers/unarchive", map[string]any{"ids": []string{id}}, access)
+	if d := un["data"].([]any); r.StatusCode != 200 || len(d) != 1 || d[0].(map[string]any)["archivedDate"] != nil {
+		t.Fatalf("unarchive: %d %v", r.StatusCode, un)
+	}
+	if r, a := e.vaultJSON(t, "PUT", "/api/ciphers/archive", map[string]any{"ids": []string{id}}, access); r.StatusCode != 200 || a["data"].([]any)[0].(map[string]any)["archivedDate"] == nil {
+		t.Fatalf("bulk archive: %d %v", r.StatusCode, a)
+	}
+	if r, _ := e.vaultJSON(t, "PUT", "/api/ciphers/missing/archive", nil, access); r.StatusCode != 404 {
+		t.Fatalf("archive missing: %d", r.StatusCode)
+	}
+	e.vaultJSON(t, "PUT", "/api/ciphers/"+id+"/unarchive", nil, access)
+	e.vaultJSON(t, "PUT", "/api/ciphers/"+id+"/delete", nil, access)
+	if r, _ := e.vaultJSON(t, "PUT", "/api/ciphers/"+id+"/archive", nil, access); r.StatusCode != 400 {
+		t.Fatalf("archived from the trash: %d", r.StatusCode)
+	}
+	e.vaultJSON(t, "PUT", "/api/ciphers/"+id+"/restore", nil, access)
 	note := map[string]any{"type": 2, "name": vaulttest.EncryptString(userKey, "Wi-Fi"), "notes": vaulttest.EncryptString(userKey, "pw: hunter2"), "secureNote": map[string]any{"type": 0}}
 	r, _ = e.vaultJSON(t, "POST", "/api/ciphers/import", map[string]any{
 		"ciphers": []any{note, note}, "folders": []any{map[string]string{"name": vaulttest.EncryptString(userKey, "Home")}},

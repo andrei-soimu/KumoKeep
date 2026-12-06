@@ -326,10 +326,11 @@ type VaultCipherCollection struct {
 }
 
 type VaultCipherPref struct {
-	CipherID string
-	UserID   string
-	FolderID sql.NullString
-	Favorite int64
+	CipherID   string
+	UserID     string
+	FolderID   sql.NullString
+	Favorite   int64
+	ArchivedMs sql.NullInt64
 }
 
 type VaultCollection struct {

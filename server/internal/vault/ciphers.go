@@ -31,7 +31,8 @@ type cipher struct {
 	Type       int
 	FolderID   sql.NullString // the viewing user's own
 	Data       map[string]json.RawMessage
-	Favorite   bool // the viewing user's own
+	Favorite   bool          // the viewing user's own
+	ArchivedMs sql.NullInt64 // the viewing user's own
 	CreatedMs  int64
 	RevisionMs int64
 	DeletedMs  sql.NullInt64
@@ -45,15 +46,15 @@ type cipher struct {
 	Attachments []map[string]any // filled by the loaders (attachments.go)
 }
 
-// cipherSelect reads items with the folder and favorite of user ?1.
+// cipherSelect reads items with the folder, favorite and archive date of user ?1.
 const cipherSelect = `SELECT c.id, c.user_id, c.org_id, c.type, p.folder_id, c.data, COALESCE(p.favorite, 0),
-	c.created_ms, c.revision_ms, c.deleted_ms
+	p.archived_ms, c.created_ms, c.revision_ms, c.deleted_ms
 	FROM vault_ciphers c LEFT JOIN vault_cipher_prefs p ON p.cipher_id = c.id AND p.user_id = ?1`
 
 func scanCipher(row interface{ Scan(...any) error }) (cipher, error) {
 	var c cipher
 	var data string
-	if err := row.Scan(&c.ID, &c.UserID, &c.OrgID, &c.Type, &c.FolderID, &data, &c.Favorite, &c.CreatedMs, &c.RevisionMs, &c.DeletedMs); err != nil {
+	if err := row.Scan(&c.ID, &c.UserID, &c.OrgID, &c.Type, &c.FolderID, &data, &c.Favorite, &c.ArchivedMs, &c.CreatedMs, &c.RevisionMs, &c.DeletedMs); err != nil {
 		return c, err
 	}
 	if err := json.Unmarshal([]byte(data), &c.Data); err != nil {
@@ -98,6 +99,9 @@ func (c cipher) json() map[string]any {
 	}
 	if c.DeletedMs.Valid {
 		out["deletedDate"] = date(c.DeletedMs.Int64)
+	}
+	if c.ArchivedMs.Valid {
+		out["archivedDate"] = date(c.ArchivedMs.Int64)
 	}
 	for _, k := range typeKeys {
 		out[k] = nil
@@ -697,6 +701,73 @@ func (s *Service) handleMove(w http.ResponseWriter, r *http.Request, au authed) 
 	s.pushChanges(au, syncCipherUpdate, changes)
 	writeJSON(w, http.StatusOK, map[string]any{})
 }
+
+// handleArchive archives items (archive) or brings them back. Like folder
+// and favorite, the archive is each user's own: an archived shared item
+// stays in the other members' vaults. The apps call it for one item
+// (PUT /ciphers/{id}/archive) or several ({"ids": [...]}), and read the
+// items back.
+func (s *Service) handleArchive(archive bool) func(http.ResponseWriter, *http.Request, authed) {
+	return func(w http.ResponseWriter, r *http.Request, au authed) {
+		ids := []string{r.PathValue("id")}
+		if ids[0] == "" {
+			var req struct {
+				IDs []string `json:"ids"`
+			}
+			if err := decode(r, maxBody, &req); err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			ids = req.IDs
+		}
+		userID := au.Account.UserID
+		var at sql.NullInt64
+		if archive {
+			at = sql.NullInt64{Int64: s.now().UnixMilli(), Valid: true}
+		}
+		var changes []change
+		err := s.inTx(r.Context(), userID, func(tx *sql.Tx) error {
+			for _, id := range ids {
+				c, err := s.cipherFor(r.Context(), tx, userID, id, false)
+				if err != nil {
+					return err
+				}
+				if archive && c.DeletedMs.Valid {
+					return errArchiveDeleted
+				}
+				if _, err := tx.ExecContext(r.Context(), `INSERT INTO vault_cipher_prefs (cipher_id, user_id, folder_id, favorite, archived_ms)
+					VALUES (?, ?, ?, ?, ?)
+					ON CONFLICT (cipher_id, user_id) DO UPDATE SET archived_ms = excluded.archived_ms`,
+					id, userID, c.FolderID, c.Favorite, at); err != nil {
+					return err
+				}
+				changes = append(changes, change{ID: id, Users: []string{userID}})
+			}
+			return nil
+		})
+		if err != nil {
+			s.fail(w, r, err)
+			return
+		}
+		s.pushChanges(au, syncCipherUpdate, changes)
+		var out []any
+		for _, id := range ids {
+			c, err := s.cipherByID(r.Context(), s.db, userID, id)
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			out = append(out, c.json())
+		}
+		if r.PathValue("id") != "" {
+			writeJSON(w, http.StatusOK, out[0])
+			return
+		}
+		writeJSON(w, http.StatusOK, list(out))
+	}
+}
+
+var errArchiveDeleted = &apiError{status: http.StatusBadRequest, message: "Restore the item from the trash before archiving it."}
 
 // pushChanges tells the apps about a change to several items: one message
 // each while they are few, else a full sync.
