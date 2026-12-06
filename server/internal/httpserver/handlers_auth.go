@@ -20,11 +20,23 @@ type userDTO struct {
 	Role      string    `json:"role"`
 	Locale    string    `json:"locale"`
 	CreatedAt time.Time `json:"created_at"`
+	TwoStep   bool      `json:"two_step"` // a second step is set up
 }
 
 func toUserDTO(u store.User) userDTO {
 	return userDTO{ID: u.ID, Username: u.Username, Email: u.Email, Role: u.Role, Locale: u.Locale,
 		CreatedAt: time.Unix(u.CreatedAt, 0).UTC()}
+}
+
+// userDTO is toUserDTO with whether two-step sign-in is on.
+func (s *Server) userDTO(r *http.Request, u store.User) userDTO {
+	d := toUserDTO(u)
+	on, err := s.auth.HasTwoStep(r.Context(), u.ID)
+	if err != nil {
+		s.log.Warn("two-step status failed", "user", u.ID, "err", err)
+	}
+	d.TwoStep = on
+	return d
 }
 
 func writeRateLimited(w http.ResponseWriter, retryAfter time.Duration) {
@@ -80,6 +92,12 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	token, u, err := s.auth.Login(r.Context(), req.Login, req.Password, meta)
+	var second *auth.SecondStepRequired
+	if errors.As(err, &second) {
+		s.loginByAccount.Reset(account)
+		writeSecondStep(w, second)
+		return
+	}
 	if errors.Is(err, auth.ErrInvalidCredentials) {
 		s.loginByAccount.Allow(account)
 		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
@@ -90,8 +108,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.loginByAccount.Reset(account)
-	s.setSessionCookie(w, token)
-	writeJSON(w, http.StatusOK, toUserDTO(u))
+	s.signedIn(w, r, token, s.userDTO(r, u))
 }
 
 func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
@@ -105,7 +122,7 @@ func (s *Server) handleLogout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	u, _ := auth.UserFrom(r.Context())
-	writeJSON(w, http.StatusOK, toUserDTO(u))
+	writeJSON(w, http.StatusOK, s.userDTO(r, u))
 }
 
 func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
@@ -123,7 +140,7 @@ func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	writeJSON(w, http.StatusOK, toUserDTO(u))
+	writeJSON(w, http.StatusOK, s.userDTO(r, u))
 }
 
 func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {

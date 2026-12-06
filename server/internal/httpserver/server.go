@@ -56,6 +56,15 @@ func New(cfg *config.Config, authSvc *auth.Service, filesSvc *files.Service, not
 		shareUnlockFails: newRateLimiter(10, loginWindow),
 	}
 	vaultSvc.ClientIP = s.clientIP
+	// Passkeys belong to the web app's origin; in development also to the
+	// Vite dev server's (make dev-web), which proxies the API.
+	var devOrigins []string
+	if cfg.Dev {
+		devOrigins = []string{"http://localhost:5173"}
+	}
+	if err := authSvc.SetRelyingParty(cfg.BaseURL, devOrigins...); err != nil {
+		log.Error("passkeys disabled", "err", err)
+	}
 	return s
 }
 
@@ -69,6 +78,20 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/me", s.requireUser(s.handleMe))
 	api.Handle("PATCH /api/v1/me", s.requireUser(s.handleUpdateMe))
 	api.Handle("POST /api/v1/admin/invites", s.requireAdmin(s.handleCreateInvite))
+
+	// Two-step sign-in (docs/ARCHITECTURE.md#two-step-sign-in)
+	api.HandleFunc("POST /api/v1/auth/login/second-step", s.handleLoginSecondStep)
+	api.HandleFunc("POST /api/v1/auth/login/passkey/options", s.handlePasskeyLoginOptions)
+	api.HandleFunc("POST /api/v1/auth/login/passkey", s.handlePasskeyLogin)
+	api.Handle("GET /api/v1/account/two-step", s.requireSession(s.handleTwoStepStatus))
+	api.Handle("POST /api/v1/account/two-step/totp/setup", s.requireSession(s.handleTOTPSetup))
+	api.Handle("POST /api/v1/account/two-step/totp", s.requireSession(s.handleTOTPEnable))
+	api.Handle("POST /api/v1/account/two-step/totp/disable", s.requireSession(s.handleTOTPDisable))
+	api.Handle("POST /api/v1/account/two-step/passkeys/options", s.requireSession(s.handlePasskeyOptions))
+	api.Handle("POST /api/v1/account/two-step/passkeys", s.requireSession(s.handleAddPasskey))
+	api.Handle("PATCH /api/v1/account/two-step/passkeys/{id}", s.requireSession(s.handleRenamePasskey))
+	api.Handle("DELETE /api/v1/account/two-step/passkeys/{id}", s.requireSession(s.handleDeletePasskey))
+	api.Handle("POST /api/v1/account/two-step/recovery-codes", s.requireSession(s.handleRecoveryCodes))
 
 	// Devices (docs/ARCHITECTURE.md#desktop-login)
 	api.Handle("POST /api/v1/devices/authorize", s.requireSession(s.handleDeviceAuthorize))

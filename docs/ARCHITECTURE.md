@@ -181,12 +181,56 @@ $KUMOKEEP_DATA_DIR/
   stored in the hash string so they can be raised later.
 - Tokens are 256-bit random values. Only their **SHA-256 hash** is stored, so a
   database leak doesn't leak usable sessions.
-- **Second factor:** TOTP and **WebAuthn/passkeys**. Required for admins.
+- **Second factor:** passkeys (WebAuthn) and authenticator codes (TOTP), with
+  recovery codes; see [Two-step sign-in](#two-step-sign-in). Optional;
+  administrators without one see a reminder.
 - **Brute-force protection:** rate limits per IP and per account, with
   increasing delays, and audit-log entries for failures.
 - Every user has a **Devices** page (`/devices`) listing signed-in apps with
   their permissions and last activity, and app passwords with their last
   use, each revocable. Browser sessions will be listed there too.
+
+### Two-step sign-in
+
+Set up on the web app's **Security** page (`/security`). Every change there
+asks for the account password again; wrong passwords count toward a limit
+per account (10 per 15 minutes).
+
+- **Second steps:** passkeys (up to 20, named, renamable) and one
+  authenticator app (TOTP: SHA-1, 6 digits, 30 s, shared with the vault's
+  code in `server/internal/totp`; each code works once). Adding the first
+  one creates **ten recovery codes** (50 bits each, shown once, only their
+  SHA-256 kept, each signs in once; new ones can be made at any time) and
+  signs out the account's other browsers. Removing the last one removes the
+  recovery codes.
+- **Sign-in:** a right password for an account with a second step gives a
+  pending sign-in (`second_step`, 5 minutes, stored hashed in
+  `login_challenges`) instead of a session, finished with a code, a
+  recovery code or a passkey. Five wrong tries end a pending sign-in, and
+  wrong codes count per account across sign-ins (10 per 15 minutes), so
+  signing in again with the password doesn't buy more guesses.
+- **Passkeys** (`github.com/go-webauthn/webauthn`): the relying party is the
+  host of `KUMOKEEP_BASE_URL`, which must be a domain name (browsers don't
+  allow IP addresses; `localhost` works for development, and in development
+  the Vite dev server's origin is allowed too). They're created as
+  discoverable credentials where the device can, so **"Sign in with a
+  passkey"** on the sign-in page works without the username or password
+  (user verification required); after a password, a passkey of that account
+  is asked for. The user handle is the user ID; the credential record,
+  signature counter and backup flags are stored, and a counter that goes
+  back (a cloned authenticator) refuses the sign-in.
+- **Not affected:** device tokens (desktop and mobile apps already
+  approved, and new approvals happen in a signed-in browser), app passwords
+  for WebDAV, and the vault, which has its own two-step login and master
+  password.
+- **Locked out:** `kumokeep admin reset-two-step --username NAME` removes a
+  user's second steps and recovery codes, so the password alone signs in.
+- Audit events: `login.password_ok`, `login.second_step_failed`,
+  `login.passkey_failed`, `login.success` (with the method),
+  `two_step.totp_added` / `_removed`, `two_step.passkey_added` / `_removed`,
+  `two_step.recovery_codes_replaced`, `two_step.reset_cli`.
+- Tested end to end with a software authenticator (P-256, no attestation)
+  in Go and in the browser, and authenticator codes computed independently.
 
 ## Web security
 
@@ -1039,4 +1083,9 @@ Environment variables (a config file may be added later):
      and restore into the current vault, in the CLI and in a Passwords tab of
      the window. Checked with the official Bitwarden CLI (see
      [Password backups](#password-backups)).
-8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.
+8. **Hardening:**
+   - *Done:* two-step sign-in for accounts: passkeys (also on their own),
+     authenticator codes and recovery codes, on a Security page, with a
+     reminder for administrators and an admin CLI reset (see
+     [Two-step sign-in](#two-step-sign-in)).
+   - *Next:* audit log UI, fuzzing, publishing the Docker image.

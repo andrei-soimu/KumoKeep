@@ -37,6 +37,9 @@ const usage = `Usage: kumokeep <command> [flags]
 Commands:
   serve                    Run the server (default)
   admin create [flags]     Create a user (prompts for the password)
+  admin reset-two-step --username NAME
+                           Turn two-step sign-in off for a user who lost
+                           every second step and recovery code
   version                  Print the version
 
 Configuration is read from KUMOKEEP_* environment variables; see docs/ARCHITECTURE.md.
@@ -247,8 +250,12 @@ func rescanLoop(ctx context.Context, svc *services) {
 }
 
 func admin(args []string) error {
+	if len(args) > 0 && args[0] == "reset-two-step" {
+		return resetTwoStep(args[1:])
+	}
 	if len(args) == 0 || args[0] != "create" {
-		return errors.New("usage: kumokeep admin create --username NAME --email EMAIL [--role admin|user] [--locale en|it]")
+		return errors.New("usage: kumokeep admin create --username NAME --email EMAIL [--role admin|user] [--locale en|it]\n" +
+			"       kumokeep admin reset-two-step --username NAME")
 	}
 	fs := flag.NewFlagSet("admin create", flag.ExitOnError)
 	username := fs.String("username", "", "username (required)")
@@ -282,6 +289,36 @@ func admin(args []string) error {
 	}
 	authSvc.Audit(ctx, u.ID, "user.created_cli", auth.ClientMeta{IP: "cli"}, map[string]any{"role": u.Role})
 	fmt.Printf("created %s %q (%s)\n", u.Role, u.Username, u.ID)
+	return nil
+}
+
+// resetTwoStep removes a user's authenticator app, passkeys and recovery
+// codes, so the password alone signs in again.
+func resetTwoStep(args []string) error {
+	fs := flag.NewFlagSet("admin reset-two-step", flag.ExitOnError)
+	username := fs.String("username", "", "username (required)")
+	_ = fs.Parse(args)
+	if *username == "" {
+		fs.Usage()
+		os.Exit(2)
+	}
+	ctx := context.Background()
+	svc, err := setup(ctx, func(*config.Config) *slog.Logger {
+		return slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	})
+	if err != nil {
+		return err
+	}
+	defer svc.close()
+	u, err := svc.auth.UserByUsername(ctx, *username)
+	if err != nil {
+		return err
+	}
+	if err := svc.auth.ResetTwoStep(ctx, u.ID); err != nil {
+		return err
+	}
+	svc.auth.Audit(ctx, u.ID, "two_step.reset_cli", auth.ClientMeta{IP: "cli"}, nil)
+	fmt.Printf("two-step sign-in is off for %q; they can sign in with their password and set it up again\n", u.Username)
 	return nil
 }
 

@@ -32,6 +32,15 @@ Create the first admin (prompts for a password):
 cd server && KUMOKEEP_DATA_DIR=../data go run ./cmd/kumokeep admin create --username admin --email you@example.com
 ```
 
+Turn on two-step sign-in (passkeys or an authenticator app) on the web app's
+Security page. Passkeys need `KUMOKEEP_BASE_URL` to use a domain name
+(`localhost` is fine for development). If someone loses every second step
+and recovery code:
+
+```bash
+kumokeep admin reset-two-step --username NAME
+```
+
 Build a single binary with the web app embedded:
 
 ```bash

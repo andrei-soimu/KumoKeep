@@ -36,6 +36,10 @@ var statusByCode = map[string]int{
 	"vault_last_owner":        http.StatusConflict,
 	"vault_member_exists":     http.StatusConflict,
 	"vault_no_account":        http.StatusNotFound,
+	"wrong_password":          http.StatusForbidden,
+	"login_expired":           http.StatusUnauthorized,
+	"wrong_two_step_code":     http.StatusUnauthorized,
+	"passkey_failed":          http.StatusUnauthorized,
 }
 
 // fail writes the response for err: a translatable error with its status, or

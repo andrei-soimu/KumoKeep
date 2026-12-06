@@ -11,7 +11,46 @@ export type User = {
 	role: 'admin' | 'user';
 	locale: Locale;
 	created_at: string;
+	/** Two-step sign-in is on (an authenticator app or a passkey). */
+	two_step: boolean;
 };
+
+export type TwoStepMethod = 'totp' | 'passkey' | 'recovery_code';
+
+/** A sign-in waiting for its second step; see POST /auth/login. */
+export type PendingSignIn = { token: string; methods: TwoStepMethod[]; expires_at: string };
+
+export type LoginResult = User | { second_step: PendingSignIn };
+
+export type Passkey = {
+	id: string;
+	name: string;
+	/** Backed up by a password manager or the platform, so it's on the user's other devices too. */
+	synced: boolean;
+	created_at: string;
+	last_used_at: string | null;
+};
+
+export type TwoStepStatus = {
+	enabled: boolean;
+	totp: boolean;
+	passkeys: Passkey[];
+	recovery_codes_left: number;
+};
+
+/** A new authenticator secret waiting for its first code. */
+export type TotpSetup = {
+	/** Base32 key, for typing into an authenticator app. */
+	secret: string;
+	/** otpauth:// URI, as in the QR code. */
+	uri: string;
+	expires_at: string;
+	/** QR code: size × size modules, row by row, "1" dark. */
+	qr: { size: number; modules: string };
+};
+
+/** WebAuthn options from the server, as JSON (`{ publicKey: … }`). */
+export type PasskeyCeremony = { token: string; options: { publicKey: Record<string, unknown> } };
 
 /** Error codes from the API (ErrorCode in api/openapi.yaml), plus client-side ones. */
 export type ErrorCode =
@@ -79,6 +118,14 @@ export type ErrorCode =
 	| 'thumbnail_pending'
 	| 'invalid_album_name'
 	| 'too_many_albums'
+	| 'wrong_password'
+	| 'login_expired'
+	| 'wrong_two_step_code'
+	| 'passkey_failed'
+	| 'too_many_passkeys'
+	| 'invalid_passkey_name'
+	| 'passkey_cancelled' // client-side: the browser's passkey prompt was closed
+	| 'passkey_unsupported' // client-side: this browser can't use passkeys
 	| 'network' // client-side: the server couldn't be reached
 	| 'unknown'; // client-side: a code this client doesn't know yet
 
@@ -339,7 +386,38 @@ export const api = {
 	me: () => request<User>('GET', '/me'),
 	updateMe: (changes: { locale?: Locale }) => request<User>('PATCH', '/me', changes),
 	login: (login: string, password: string) =>
-		request<User>('POST', '/auth/login', { login, password }),
+		request<LoginResult>('POST', '/auth/login', { login, password }),
+	/** Finishes a pending sign-in with an authenticator or recovery code. */
+	loginSecondStep: (token: string, method: 'totp' | 'recovery_code', code: string) =>
+		request<User>('POST', '/auth/login/second-step', { token, method, code }),
+	/** Passkey sign-in: with a pending sign-in's token as its second step, without on its own. */
+	passkeyLoginOptions: (token = '') => request<PasskeyCeremony>('POST', '/auth/login/passkey/options', { token }),
+	passkeyLogin: (token: string, credential: unknown) =>
+		request<User>('POST', '/auth/login/passkey', { token, credential }),
+
+	/** The Security page: changes ask for the account password. */
+	twoStep: {
+		status: () => request<TwoStepStatus>('GET', '/account/two-step'),
+		totpSetup: (password: string) => request<TotpSetup>('POST', '/account/two-step/totp/setup', { password }),
+		/** Recovery codes come back when this is the first second step. */
+		enableTotp: (code: string) =>
+			request<{ recovery_codes: string[] | null }>('POST', '/account/two-step/totp', { code }),
+		disableTotp: (password: string) => request<void>('POST', '/account/two-step/totp/disable', { password }),
+		passkeyOptions: (password: string) =>
+			request<PasskeyCeremony>('POST', '/account/two-step/passkeys/options', { password }),
+		addPasskey: (token: string, name: string, credential: unknown) =>
+			request<{ passkey: Passkey; recovery_codes: string[] | null }>('POST', '/account/two-step/passkeys', {
+				token,
+				name,
+				credential
+			}),
+		renamePasskey: (id: string, name: string) =>
+			request<void>('PATCH', `/account/two-step/passkeys/${encodeURIComponent(id)}`, { name }),
+		deletePasskey: (id: string, password: string) =>
+			request<void>('DELETE', `/account/two-step/passkeys/${encodeURIComponent(id)}`, { password }),
+		recoveryCodes: (password: string) =>
+			request<{ recovery_codes: string[] }>('POST', '/account/two-step/recovery-codes', { password })
+	},
 	logout: () => request<void>('POST', '/auth/logout'),
 	authorizeDevice: (req: DeviceAuthorization) =>
 		request<{ redirect_url: string }>('POST', '/devices/authorize', req),

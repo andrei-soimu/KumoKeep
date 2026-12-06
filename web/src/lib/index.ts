@@ -2,6 +2,7 @@ export * from './api';
 export * from './i18n';
 export { renderNote } from './markdown';
 export * from './vaultcrypto';
+export * from './passkeys';
 export { m } from './paraglide/messages.js';
 export { default as LanguageSelect } from './LanguageSelect.svelte';
 export { default as AppShell } from './AppShell.svelte';

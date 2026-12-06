@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-webauthn/webauthn/webauthn"
 	"github.com/google/uuid"
 
 	"github.com/andrei-soimu/KumoKeep/server/internal/db"
@@ -43,6 +44,9 @@ type Service struct {
 
 	dummyOnce sync.Once
 	dummyHash string
+
+	wa    *webauthn.WebAuthn // nil until SetRelyingParty: no passkeys
+	fails failures
 }
 
 func NewService(database *sql.DB, log *slog.Logger) *Service {
@@ -125,6 +129,7 @@ func (s *Service) insertUser(ctx context.Context, q *store.Queries, n NewUser, h
 
 // Login checks credentials and creates a web session, returning its token.
 // Unknown users and wrong passwords take the same time and return the same error.
+// For accounts with two-step sign-in it returns *SecondStepRequired instead.
 func (s *Service) Login(ctx context.Context, login, password string, meta ClientMeta) (string, store.User, error) {
 	login = strings.TrimSpace(login)
 	var (
@@ -161,6 +166,14 @@ func (s *Service) Login(ctx context.Context, login, password string, meta Client
 				s.log.Warn("password rehash failed", "user", u.ID, "err", err)
 			}
 		}
+	}
+
+	methods, err := s.Methods(ctx, u.ID)
+	if err != nil {
+		return "", store.User{}, err
+	}
+	if len(methods) > 0 {
+		return "", store.User{}, s.startSecondStep(ctx, u, methods, meta)
 	}
 
 	token, err := s.createSession(ctx, s.q, u.ID, meta)
@@ -230,7 +243,11 @@ func (s *Service) Logout(ctx context.Context, token string) error {
 }
 
 // CleanupExpiredSessions removes expired sessions and returns how many.
+// It also removes expired pending sign-ins.
 func (s *Service) CleanupExpiredSessions(ctx context.Context) (int64, error) {
+	if err := s.cleanupTwoStep(ctx); err != nil {
+		return 0, err
+	}
 	return s.q.DeleteExpiredSessions(ctx, s.now().Unix())
 }
 

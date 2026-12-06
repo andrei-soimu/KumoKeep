@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { Snippet } from 'svelte';
+	import { setContext, type Snippet } from 'svelte';
 	import { goto } from '$app/navigation';
 	import { page } from '$app/state';
 	import { api, ApiError, AppShell, errorMessage, followUserLocale, UploadPanel, type User } from '#lib';
@@ -9,6 +9,12 @@
 	let { children }: { children: Snippet } = $props();
 	let user = $state<User | null>(null);
 	let error = $state('');
+	// Pages that change the user (two-step sign-in) update it here.
+	setContext('session', {
+		get user() {
+			return user;
+		}
+	});
 
 	$effect(() => {
 		api

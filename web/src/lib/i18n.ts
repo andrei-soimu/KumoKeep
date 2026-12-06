@@ -111,6 +111,14 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	thumbnail_pending: () => m.error_thumbnail_pending(),
 	invalid_album_name: (p) => m.error_invalid_album_name({ max: n(p.max, 100) }),
 	too_many_albums: (p) => m.error_too_many_albums({ max: n(p.max, 1000) }),
+	wrong_password: () => m.error_wrong_password(),
+	login_expired: () => m.error_login_expired(),
+	wrong_two_step_code: () => m.error_wrong_two_step_code(),
+	passkey_failed: () => m.error_passkey_failed(),
+	too_many_passkeys: (p) => m.error_too_many_passkeys({ max: n(p.max, 20) }),
+	invalid_passkey_name: (p) => m.error_invalid_passkey_name({ max: n(p.max, 64) }),
+	passkey_cancelled: () => m.error_passkey_cancelled(),
+	passkey_unsupported: () => m.error_passkey_unsupported(),
 	network: () => m.error_network(),
 	unknown: () => m.error_unknown()
 };

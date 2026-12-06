@@ -4,23 +4,17 @@ import (
 	"context"
 	"crypto/hmac"
 	"crypto/rand"
-	"crypto/sha1"
 	"crypto/sha256"
 	"database/sql"
-	"encoding/base32"
 	"encoding/base64"
-	"encoding/binary"
 	"errors"
-	"fmt"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
-	"rsc.io/qr"
-
 	"github.com/andrei-soimu/KumoKeep/server/internal/apperr"
+	"github.com/andrei-soimu/KumoKeep/server/internal/totp"
 )
 
 // Two-step login with authenticator codes (TOTP, RFC 6238: HMAC-SHA1,
@@ -37,14 +31,11 @@ const (
 )
 
 const (
-	totpPeriod     = 30
 	setupTTL       = 10 * time.Minute
 	rememberTTL    = 30 * 24 * time.Hour
 	totpIssuer     = "KumoKeep"
 	recoveryLength = 20 // bytes, 32 base32 characters
 )
-
-var b32 = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 var (
 	ErrTwoFactorOn           = apperr.New("bad_request", "two-step login is already on")
@@ -60,34 +51,6 @@ var (
 		}}
 	errBadTwoFactorCode = badRequest("The two-step login code is wrong or was already used. Wait for the next one and try again.")
 )
-
-func totpCode(secret []byte, step int64) string {
-	var msg [8]byte
-	binary.BigEndian.PutUint64(msg[:], uint64(step))
-	m := hmac.New(sha1.New, secret)
-	m.Write(msg[:])
-	h := m.Sum(nil)
-	off := h[len(h)-1] & 0x0f
-	v := binary.BigEndian.Uint32(h[off:off+4]) & 0x7fffffff
-	return fmt.Sprintf("%06d", v%1_000_000)
-}
-
-// matchTOTP returns the time step a code belongs to: the current one or
-// one either side (clock drift), and only steps after lastStep, so a code
-// works once.
-func matchTOTP(secret []byte, code string, now time.Time, lastStep int64) (int64, bool) {
-	code = strings.ReplaceAll(strings.TrimSpace(code), " ", "")
-	if len(code) != 6 {
-		return 0, false
-	}
-	cur := now.Unix() / totpPeriod
-	for _, st := range []int64{cur - 1, cur, cur + 1} {
-		if st > lastStep && hmac.Equal([]byte(totpCode(secret, st)), []byte(code)) {
-			return st, true
-		}
-	}
-	return 0, false
-}
 
 func hashToken(t string) []byte {
 	h := sha256.Sum256([]byte(t))
@@ -124,7 +87,7 @@ func (s *Service) checkTwoFactor(ctx context.Context, a *account, r *http.Reques
 	}
 	switch provider {
 	case tfAuthenticator:
-		step, ok := matchTOTP(secret, token, s.now(), last)
+		step, ok := totp.Match(secret, token, s.now(), last)
 		if !ok {
 			return false, errBadTwoFactorCode
 		}
@@ -221,33 +184,18 @@ func (s *Service) StartTwoFactor(ctx context.Context, userID, hash string) (TwoF
 	if a.TwoFactor {
 		return TwoFactorSetup{}, ErrTwoFactorOn
 	}
-	secret := make([]byte, 20)
-	rand.Read(secret)
+	secret := totp.NewSecret()
 	exp := s.now().Add(setupTTL)
 	if _, err := s.db.ExecContext(ctx, `INSERT INTO vault_two_factor_setup (user_id, totp_secret, expires_at) VALUES (?, ?, ?)
 		ON CONFLICT (user_id) DO UPDATE SET totp_secret = excluded.totp_secret, expires_at = excluded.expires_at`,
 		userID, secret, exp.UnixMilli()); err != nil {
 		return TwoFactorSetup{}, err
 	}
-	enc := b32.EncodeToString(secret)
-	uri := "otpauth://totp/" + url.PathEscape(totpIssuer+":"+a.Email) + "?" + url.Values{
-		"secret": {enc}, "issuer": {totpIssuer}, // SHA-1, 6 digits and 30 s are the defaults
-	}.Encode()
-	code, err := qr.Encode(uri, qr.M)
+	setup, err := totp.NewSetup(secret, totpIssuer, a.Email)
 	if err != nil {
 		return TwoFactorSetup{}, err
 	}
-	var mods strings.Builder
-	for y := 0; y < code.Size; y++ {
-		for x := 0; x < code.Size; x++ {
-			if code.Black(x, y) {
-				mods.WriteByte('1')
-			} else {
-				mods.WriteByte('0')
-			}
-		}
-	}
-	return TwoFactorSetup{Secret: enc, URI: uri, QRSize: code.Size, QRModules: mods.String(), ExpiresAt: exp.UTC()}, nil
+	return TwoFactorSetup{Secret: setup.Secret, URI: setup.URI, QRSize: setup.QRSize, QRModules: setup.QRModules, ExpiresAt: exp.UTC()}, nil
 }
 
 // EnableTwoFactor turns two-step login on once a code from the new secret
@@ -273,13 +221,13 @@ func (s *Service) EnableTwoFactor(ctx context.Context, userID, code string) (str
 	if err != nil {
 		return "", err
 	}
-	step, ok := matchTOTP(secret, code, s.now(), 0)
+	step, ok := totp.Match(secret, code, s.now(), 0)
 	if !ok {
 		return "", ErrWrongTwoFactorCode
 	}
 	raw := make([]byte, recoveryLength)
 	rand.Read(raw)
-	recovery := b32.EncodeToString(raw)
+	recovery := totp.B32.EncodeToString(raw)
 
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {

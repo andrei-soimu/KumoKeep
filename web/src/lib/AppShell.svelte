@@ -21,6 +21,17 @@
 		{ icon: 'lock', label: m.vault_title, href: '/passwords' }
 	];
 	const current = (href: string) => (page.url.pathname.startsWith(href) ? 'page' : undefined);
+
+	// Administrators are asked to turn on two-step sign-in (not required).
+	const reminderKey = 'kk-two-step-reminder-dismissed';
+	let dismissed = $state(typeof sessionStorage !== 'undefined' && sessionStorage.getItem(reminderKey) === '1');
+	const remind = $derived(
+		user.role === 'admin' && !user.two_step && !dismissed && !page.url.pathname.startsWith('/security')
+	);
+	function dismiss() {
+		dismissed = true;
+		sessionStorage.setItem(reminderKey, '1');
+	}
 </script>
 
 <div class="shell">
@@ -49,6 +60,10 @@
 				<Icon name="laptop" />
 				{m.nav_devices()}
 			</a>
+			<a class="nav-item link" href="/security" aria-current={current('/security')}>
+				<Icon name="shield" />
+				{m.nav_security()}
+			</a>
 		</nav>
 
 		<div class="bottom">
@@ -66,7 +81,19 @@
 		</div>
 	</aside>
 
-	<main class="content">{@render children()}</main>
+	<main class="content">
+		{#if remind}
+			<div class="reminder" role="status">
+				<Icon name="shield" />
+				<span>{m.security_admin_reminder()}</span>
+				<a class="btn btn-primary" href="/security">{m.security_admin_reminder_link()}</a>
+				<button type="button" class="icon-btn" aria-label={m.security_admin_reminder_dismiss()} title={m.security_admin_reminder_dismiss()} onclick={dismiss}>
+					<Icon name="close" />
+				</button>
+			</div>
+		{/if}
+		{@render children()}
+	</main>
 </div>
 
 <style>
@@ -88,6 +115,26 @@
 		flex: 999 1 560px;
 		min-width: 0;
 		padding: 32px;
+	}
+	.reminder {
+		display: flex;
+		align-items: center;
+		gap: 12px;
+		max-width: 720px;
+		margin-bottom: 24px;
+		padding: 12px 12px 12px 16px;
+		border: 1px solid var(--accent);
+		border-radius: var(--radius-lg);
+		background: var(--surface);
+		color: var(--text-2);
+		flex-wrap: wrap;
+	}
+	.reminder > span {
+		flex: 1;
+		min-width: 200px;
+	}
+	.reminder > :global(svg) {
+		color: var(--accent);
 	}
 	.brand {
 		display: flex;
