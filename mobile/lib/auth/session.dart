@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../api/client.dart';
@@ -14,7 +15,15 @@ import '../notes/notes_store.dart';
 import '../photos/backup_controller.dart';
 import 'token_store.dart';
 
-const appVersion = '0.1.0';
+/// The app's version, as built: `flutter build --build-name` (from the
+/// release tag), else pubspec.yaml's.
+Future<String> appVersion() async {
+  try {
+    return (await PackageInfo.fromPlatform()).version;
+  } catch (_) {
+    return 'dev';
+  }
+}
 
 enum SessionState { loading, signedOut, signedIn }
 
@@ -162,5 +171,5 @@ Future<({String name, String userAgent})> describeDevice() async {
   } catch (_) {
     // Keep the generic name.
   }
-  return (name: name.trim().isEmpty ? 'Phone' : name.trim(), userAgent: 'kumokeep-mobile/$appVersion ($os)');
+  return (name: name.trim().isEmpty ? 'Phone' : name.trim(), userAgent: 'kumokeep-mobile/${await appVersion()} ($os)');
 }

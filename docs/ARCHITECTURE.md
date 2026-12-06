@@ -990,9 +990,9 @@ without ever knowing the master password.
   services, so the install message says how. CI builds the -git package in
   an Arch container on every push and checks that each `.SRCINFO` matches
   its PKGBUILD (`make aur-srcinfo` regenerates them).
-- Releasing: tag `vX.Y.Z`, then in `kumokeep-client` set `pkgver`, run
-  `updpkgsums` and `make aur-srcinfo`, and push both folders to their AUR
-  repositories.
+- Releasing: tag `vX.Y.Z` (see [Releases](#releases)), then in
+  `kumokeep-client` set `pkgver`, run `updpkgsums` and `make aur-srcinfo`,
+  and push both folders to their AUR repositories.
 - AppImage later. The app id `io.kumokeep.Desktop` names the window (Wayland
   app id), the `.desktop` file and the single-instance lock.
 - Not Flatpak for now: its sandbox can't freely access arbitrary sync folders.
@@ -1185,6 +1185,39 @@ Environment variables (a config file may be added later):
     build provenance (`gh attestation verify oci://ghcr.io/andrei-soimu/kumokeep:latest --owner andrei-soimu`).
 - Back up with Litestream for `kumokeep.db` and restic for `users/`.
 
+### Releases
+
+- A version tag, `vX.Y.Z` (or `vX.Y.Z-rc.N` for a pre-release), is the
+  release. `git describe` gives every build its version: the server and
+  Linux client get it through `-X main.version` (`kumokeep version`,
+  `kumokeep-sync version`), the Docker image through its build argument.
+- The Android app's version name is the tag without the `v`, and its
+  version code (which must grow with every update a phone may install) is
+  computed by `scripts/mobile-version.sh`: major, minor and patch three
+  digits each, then 99 for a release or the pre-release number, so
+  `v1.2.3` is `100200399` and `v1.2.3-rc.2` comes before it. Builds that
+  aren't from a tag use `pubspec.yaml`'s version. The app reads its version
+  at runtime (User-Agent, and under Sign out).
+- `.github/workflows/release.yml` runs on the tag: the CI workflow first,
+  then it builds the downloads and publishes a GitHub release with them,
+  `SHA256SUMS` and signed build provenance for each file:
+  - `kumokeep-<v>-linux-{amd64,arm64}.tar.gz`: the server, web app embedded
+    (static binaries).
+  - `kumokeep-client-<v>-linux-amd64.tar.gz`: `kumokeep-sync`,
+    `kumokeep-desktop`, the systemd unit, `.desktop` file and icon.
+    `kumokeep-desktop` links GTK 4 and WebKitGTK 6.0 from Ubuntu 24.04, so
+    it's amd64 only; `kumokeep-sync-<v>-linux-arm64.tar.gz` has the sync
+    daemon alone for arm64.
+  - `kumokeep-<v>.apk`: the Android app, one APK for every ABI, signed
+    with the release key from the repository secrets. The build refuses to
+    fall back to the debug key (`KUMOKEEP_RELEASE=1`), and the workflow
+    checks the signature and puts the certificate's SHA-256 in the release
+    notes, so people installing it outside a store can check it.
+- The release key is made once and kept safe outside the repository: an
+  update must be signed with the same key, so losing it means every phone
+  has to uninstall and reinstall. Setup is in `mobile/README.md`.
+- iOS isn't released: it needs an Apple developer account and a Mac.
+
 ## Roadmap
 
 1. **Foundation:** config, SQLite + migrations, users, invites, sessions, login,
@@ -1292,4 +1325,7 @@ Environment variables (a config file may be added later):
      Android emulator, offline and back.
    - *Done:* Markdown preview for notes; moving files and folders; the
      trash (restore, delete forever).
-   - *Next:* a first release: signing, version numbers and a download.
+   - *Done:* releases: version numbers from the tag, a release-signed APK,
+     and a GitHub release with the server, Linux client and Android app
+     (see [Releases](#releases)).
+   - *Next:* F-Droid or Play Store listing; an iOS build on TestFlight.

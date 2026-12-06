@@ -16,6 +16,13 @@ Bitwarden clients), in one lightweight Go binary. Design and decisions:
 | `api/openapi.yaml` | API contract |
 | `deploy/` | Dockerfile, Caddyfile |
 
+## Download
+
+Each release on the [Releases page](https://github.com/andrei-soimu/KumoKeep/releases)
+has the server for Linux (amd64 and arm64), the Linux client, and the
+Android app (`kumokeep-<version>.apk`), with `SHA256SUMS`. The server is
+also a Docker image, below.
+
 ## Running it
 
 With Docker (amd64 or arm64), behind a reverse proxy with TLS such as Caddy
@@ -69,11 +76,12 @@ make fuzz                    # every fuzz test, 30 s each (FUZZTIME=5m for longe
 ## Mobile app
 
 The Android and iOS app in `mobile/` signs in with your server address,
-username and password (and a code if two-step sign-in is on), and lets you
-browse, open, upload, rename and trash files. Build it with Flutter 3.50+:
+username and password (and a code if two-step sign-in is on). It has your
+files, notes (offline too) and photo timeline, and backs up the phone's
+photos. Install the APK from a release, or build it with Flutter 3.50+:
 
 ```bash
-cd mobile && flutter build apk --release   # or `flutter run` with a phone connected
+make mobile          # release APK; or `cd mobile && flutter run` with a phone connected
 ```
 
 See [mobile/README.md](mobile/README.md) for development.
@@ -94,7 +102,9 @@ cd desktop/packaging/aur/kumokeep-client-git && makepkg -si
 systemctl --user enable --now kumokeep-sync
 ```
 
-From source:
+From source (or from a release's `kumokeep-client-<version>-linux-amd64.tar.gz`:
+the same `install` commands with the unpacked folder in place of
+`desktop/bin` and `desktop/packaging`):
 
 ```bash
 make desktop

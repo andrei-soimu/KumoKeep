@@ -36,5 +36,36 @@ Strings are in `lib/l10n/app_{en,it}.arb`; `flutter gen-l10n` (or any build)
 regenerates `lib/l10n/gen`. `node scripts/check-i18n.mjs` checks both
 catalogs have the same keys.
 
-A release APK: `flutter build apk --release` (signed with the debug key
-until a release key is set up in `android/app/build.gradle.kts`).
+## Release builds
+
+`make mobile` from the repository root builds the release APK, with the
+version of the tag on HEAD (`scripts/mobile-version.sh`; otherwise
+`pubspec.yaml`'s). It's signed with the key in `android/key.properties`, or
+the debug key when there's none. Tagged releases are built and signed by
+`.github/workflows/release.yml` (see
+[Releases](../docs/ARCHITECTURE.md#releases)).
+
+The release key is made once. Keep the keystore and its password safe
+(a password manager, plus an offline copy): every update must be signed
+with the same key, so losing it means everyone has to uninstall the app and
+install it again.
+
+```bash
+keytool -genkeypair -v -keystore ~/kumokeep-release.jks -storetype PKCS12 \
+  -alias kumokeep -keyalg RSA -keysize 4096 -validity 10000
+```
+
+For local release builds, `android/key.properties` (ignored by git):
+
+```properties
+storeFile=/home/you/kumokeep-release.jks
+storePassword=…
+keyAlias=kumokeep
+keyPassword=…
+```
+
+For CI, the repository secrets (Settings → Secrets and variables → Actions)
+`ANDROID_KEYSTORE_BASE64` (the output of `base64 -w0 ~/kumokeep-release.jks`),
+`ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` and `ANDROID_KEY_PASSWORD`
+(with a PKCS12 keystore, the same as the store password). The release
+workflow fails without them rather than publish a debug-signed APK.

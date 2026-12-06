@@ -143,5 +143,6 @@
   "trashIntro": "Gli elementi nel cestino vengono eliminati definitivamente dopo {days, plural, =1{1 giorno} other{{days} giorni}}. Fino ad allora occupano spazio di archiviazione.",
   "deletedOn": "eliminato il {date}",
   "deleteForeverConfirm": "Eliminare definitivamente “{name}”? L’operazione non può essere annullata.",
-  "restoredTo": "“{name}” ripristinato in {folder}"
+  "restoredTo": "“{name}” ripristinato in {folder}",
+  "appVersionLabel": "KumoKeep {version}"
 }

@@ -1,0 +1,238 @@
+name: Release
+
+# A version tag (v1.2.3, or v1.2.3-rc.1 for a pre-release) runs CI, then
+# builds the downloads and publishes them as a GitHub release:
+#
+#   kumokeep-<v>-linux-{amd64,arm64}.tar.gz         the server, web app embedded
+#   kumokeep-client-<v>-linux-amd64.tar.gz          kumokeep-sync and kumokeep-desktop
+#   kumokeep-sync-<v>-linux-arm64.tar.gz            kumokeep-sync alone
+#   kumokeep-<v>.apk                                the Android app, release-signed
+#   SHA256SUMS
+#
+# The Docker image is published by docker.yml from the same tag.
+#
+# The APK is signed with the key in the repository secrets
+# ANDROID_KEYSTORE_BASE64 (the .jks file, base64), ANDROID_KEYSTORE_PASSWORD,
+# ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD; see mobile/README.md.
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  version:
+    name: Version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      flutter: ${{ steps.v.outputs.flutter }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: |
+          tag=$GITHUB_REF_NAME
+          flags=$(scripts/mobile-version.sh "$tag") # fails on a tag that isn't a version
+          echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
+          echo "flutter=$flags" >> "$GITHUB_OUTPUT"
+          case $tag in *-*) echo prerelease=true ;; *) echo prerelease=false ;; esac >> "$GITHUB_OUTPUT"
+
+  ci:
+    name: CI
+    uses: ./.github/workflows/ci.yml
+
+  server:
+    name: Server
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: server/go.mod
+          cache-dependency-path: server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: make web
+      - name: Build
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          mkdir dist
+          for arch in amd64 arm64; do
+            GOOS=linux GOARCH=$arch make server VERSION=v$V
+            d=kumokeep-$V-linux-$arch
+            mkdir $d
+            cp server/bin/kumokeep LICENSE $d/
+            tar -czf dist/$d.tar.gz $d
+          done
+          tar -xOzf dist/kumokeep-$V-linux-amd64.tar.gz kumokeep-$V-linux-amd64/kumokeep > /tmp/kk
+          chmod +x /tmp/kk && /tmp/kk version | grep -qx "v$V"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: server
+          path: dist/*
+
+  desktop:
+    name: Linux client
+    needs: [version, ci]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: desktop/go.mod
+          cache-dependency-path: |
+            desktop/go.sum
+            server/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: |
+            desktop/ui/package-lock.json
+            web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: GTK 4 and WebKitGTK 6.0
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
+      # kumokeep-desktop links GTK and WebKitGTK, so it's built for amd64
+      # only (arm64 machines can build it from the AUR package or source);
+      # kumokeep-sync is pure Go and built for both.
+      - name: Build
+        env:
+          V: ${{ needs.version.outputs.version }}
+        run: |
+          make desktop VERSION=v$V
+          mkdir dist
+          d=kumokeep-client-$V-linux-amd64
+          mkdir $d
+          cp desktop/bin/kumokeep-sync desktop/bin/kumokeep-desktop LICENSE \
+            desktop/packaging/kumokeep-sync.service \
+            desktop/packaging/io.kumokeep.Desktop.desktop \
+            desktop/packaging/io.kumokeep.Desktop.svg $d/
+          tar -czf dist/$d.tar.gz $d
+          $d/kumokeep-sync version | grep -qx "v$V"
+
+          GOARCH=arm64 make desktop-sync VERSION=v$V
+          d=kumokeep-sync-$V-linux-arm64
+          mkdir $d
+          cp desktop/bin/kumokeep-sync LICENSE desktop/packaging/kumokeep-sync.service $d/
+          tar -czf dist/$d.tar.gz $d
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop
+          path: dist/*
+
+  android:
+    name: Android app
+    needs: [version, ci]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mobile
+    outputs:
+      cert: ${{ steps.cert.outputs.sha256 }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Release key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE" ] || [ -z "$STORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ] || [ -z "$KEY_PASSWORD" ]; then
+            echo "::error::The Android release key secrets aren't set; see mobile/README.md"
+            exit 1
+          fi
+          echo "$KEYSTORE" | base64 -d > "$RUNNER_TEMP/release.jks"
+          {
+            echo "storeFile=$RUNNER_TEMP/release.jks"
+            echo "storePassword=$STORE_PASSWORD"
+            echo "keyAlias=$KEY_ALIAS"
+            echo "keyPassword=$KEY_PASSWORD"
+          } > android/key.properties
+      - run: flutter pub get
+      - name: Build
+        env:
+          KUMOKEEP_RELEASE: '1' # fail rather than fall back to the debug key
+        run: flutter build apk --release ${{ needs.version.outputs.flutter }}
+      - name: Check the signature
+        id: cert
+        run: |
+          apksigner=$(ls "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          out=$("$apksigner" verify --print-certs build/app/outputs/flutter-apk/app-release.apk)
+          echo "$out"
+          if echo "$out" | grep -q 'CN=Android Debug'; then
+            echo "::error::The APK is signed with the debug key"
+            exit 1
+          fi
+          echo "sha256=$(echo "$out" | sed -n 's/.*certificate SHA-256 digest: //p' | head -1)" >> "$GITHUB_OUTPUT"
+      - run: |
+          mkdir ../dist
+          cp build/app/outputs/flutter-apk/app-release.apk ../dist/kumokeep-${{ needs.version.outputs.version }}.apk
+          rm -f android/key.properties "$RUNNER_TEMP/release.jks"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android
+          path: dist/*
+
+  publish:
+    name: Publish
+    needs: [version, server, desktop, android]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # create the release
+      id-token: write # sign the build provenance
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - run: cd dist && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/*
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          V: ${{ needs.version.outputs.version }}
+          CERT: ${{ needs.android.outputs.cert }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
+        run: |
+          cat > notes.md <<EOF
+          **Server:** \`docker pull ghcr.io/andrei-soimu/kumokeep:$V\`, or the
+          \`kumokeep-$V-linux-*.tar.gz\` binary.
+          **Linux client:** the \`kumokeep-client\` AUR package, or the tarballs here.
+          **Android:** \`kumokeep-$V.apk\`. Its signing certificate's SHA-256 is
+          \`$CERT\`; every release is signed with the same key, so later
+          versions install over this one.
+
+          Check a download with \`sha256sum -c SHA256SUMS --ignore-missing\`, or
+          \`gh attestation verify FILE --repo $GITHUB_REPOSITORY\`.
+          EOF
+          flags=
+          [ "$PRERELEASE" = true ] && flags=--prerelease
+          gh release create "$GITHUB_REF_NAME" dist/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "KumoKeep $V" \
+            --notes-file notes.md --generate-notes $flags

@@ -26,6 +26,7 @@ class _AccountSheet extends StatefulWidget {
 class _AccountSheetState extends State<_AccountSheet> {
   late final Future<(Me, Usage)> _info =
       Future.wait([widget.session.loadMe(), widget.session.files!.usage()]).then((r) => (r[0] as Me, r[1] as Usage));
+  final Future<String> _version = appVersion();
 
   Future<void> _signOut() async {
     final l = AppLocalizations.of(context);
@@ -89,6 +90,15 @@ class _AccountSheetState extends State<_AccountSheet> {
                 onPressed: _signOut,
                 icon: const Icon(Icons.logout),
                 label: Text(l.signOut),
+              ),
+              const SizedBox(height: 12),
+              FutureBuilder<String>(
+                future: _version,
+                builder: (context, v) => Text(
+                  v.hasData ? l.appVersionLabel(v.data!) : '',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.bodySmall?.copyWith(color: c.onSurfaceVariant),
+                ),
               ),
             ]);
           },

@@ -40,9 +40,10 @@ desktop-icons:
 aur-srcinfo:
 	for d in desktop/packaging/aur/*/; do (cd $$d && makepkg --printsrcinfo > .SRCINFO); done
 
-## mobile: the Android app (release APK, debug-signed until a release key is set up)
+## mobile: the Android release APK, versioned from the tag on HEAD (else
+## pubspec.yaml) and signed with android/key.properties' key (else the debug key)
 mobile:
-	cd mobile && flutter build apk --release
+	cd mobile && flutter build apk --release $$(../scripts/mobile-version.sh)
 
 ## mobile-test: analyze and test the Flutter app (needs Flutter; not part of `make test`)
 mobile-test:

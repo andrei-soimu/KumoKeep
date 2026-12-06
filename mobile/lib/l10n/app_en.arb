@@ -356,5 +356,10 @@
         "type": "String"
       }
     }
+  },
+  "appVersionLabel": "KumoKeep {version}",
+  "@appVersionLabel": {
+    "description": "The app version under Sign out, e.g. KumoKeep 0.1.0",
+    "placeholders": {"version": {"type": "String"}}
   }
 }
