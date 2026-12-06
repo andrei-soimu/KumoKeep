@@ -673,7 +673,8 @@ Linux only for now; the engine is plain Go, so Windows and macOS can follow.
   sync continues when the window is closed, starts at login, and also works on a
   headless machine. It has a CLI for setup and status: `login <server>`,
   `logout`, `add <local> <server>` / `add --defaults`, `remove`, `status`,
-  `sync` (once), `pause` / `resume`, `allow-deletes` and `run` (the daemon).
+  `sync` (once), `pause` / `resume`, `allow-deletes`, `vault` (password
+  vault backups: list, `backup`, `export`, `restore`) and `run` (the daemon).
   A lock file makes sure only one process uses the device's tokens (two
   refreshing at once would trip reuse detection and revoke the device), so
   while the daemon runs, the CLI asks it to do the work over the control
@@ -850,19 +851,50 @@ device appears on the user's Devices page and can be revoked there.
 The server only stores the vault encrypted, so the desktop client can back it up
 without ever knowing the master password.
 
-- **Backup:** daily, the daemon downloads the user's encrypted vault
-  (`GET /api/v1/vault/backup`) and saves it to `$XDG_DATA_HOME/kumokeep/vault-backups/`
-  (0700). It keeps daily copies for 30 days and monthly copies for 12 months.
-  This needs the `vault.backup` permission, which is a separate checkbox at
-  device approval and is recorded in the audit log.
-- **Restore / export:** in the app, the user enters the master password. The
-  client derives the keys and decrypts **locally**, then either exports a
-  Bitwarden-format JSON (password-protected or plain) for import into any
-  Bitwarden-compatible app, or uploads the backup back to the server after a disaster.
-- This needs Bitwarden's client-side key derivation and decryption in Go. It is
-  small but security-critical: it must be tested against vaults created by the
-  official Bitwarden clients, and the decrypted data must never be written to
-  disk except as an explicit export.
+- **Permission.** Backups need the `vault.backup` permission, a separate
+  checkbox (never pre-ticked) when the computer is approved in the browser;
+  the client always asks for it. A computer approved without it is told so
+  and has to sign in again to allow it.
+- **Backup:** while signed in, the daemon downloads the vault
+  (`GET /api/v1/vault/backup`) when the newest backup is a day old (checked
+  hourly, and right after signing in) and saves it to
+  `$XDG_DATA_HOME/kumokeep/vault-backups/vault-<UTC time>.json` (folder 0700,
+  files 0600, written atomically). It keeps the newest backup of each day for
+  30 days, then the newest of each month for 12 months. `kumokeep-sync vault
+  backup` and the window's "Back up now" make one at once.
+- **The file** (`server/internal/vault/backup.go`) holds everything the user
+  can see, still encrypted, plus what it takes to open it with the master
+  password: the key derivation settings and email (the salt), the user key
+  wrapped by the master key, the private key wrapped by the user key, and each
+  shared vault's key wrapped with the user's public key. Items are in the
+  apps' sync shape, trash included; attachment files are not backed up.
+- **Decryption** is in Go (`desktop/internal/vault`): PBKDF2-SHA256 or
+  Argon2id, HKDF stretching, AES-256-CBC with HMAC-SHA256 (type 2), RSA-OAEP
+  (types 3, 4, and 5/6 without their MAC) and per-item keys. Unit tests build
+  vaults the way the apps do, and the master password hash matches an
+  independent implementation. Nothing decrypted is written to disk except an
+  export the user asks for, and the passwords are used once and never stored.
+- **Export** (`kumokeep-sync vault export <file>`, or the window's
+  Passwords tab, which decrypts in the app itself): the apps' JSON import
+  format, password-protected by default (the apps' "password protected"
+  format: PBKDF2 600,000 rounds over a random salt) or plain with `--plain`.
+  Items from shared vaults become personal items and the trash is left out,
+  as in the apps' own exports. An export never replaces an existing file.
+- **Restore** (`kumokeep-sync vault restore`, or the window): the daemon
+  opens the backup with the master password it was made under, downloads the
+  current vault and opens it with today's master password, re-encrypts the
+  items (not the trash) and folders from one user key to the other, and sends
+  them to `POST /api/v1/vault/restore` with the current master password's
+  hash, which the server checks like any web app request. Items are added as
+  new personal items; nothing is removed or replaced, so items still in the
+  vault end up twice, and items go into the vault's folder of the same name
+  when there is one. This covers a deleted item, a new master password, and
+  a vault set up again after losing the server.
+- Checked with the official Bitwarden CLI: a backup of items it made opens,
+  both exports import into another account with their fields, folders and
+  card data, and after a master password change on the Passwords page a
+  restore brings a permanently deleted item back, readable by the CLI with
+  the new password.
 - Day-to-day password use on Linux is the official Bitwarden desktop app and
   browser extension pointed at `/vault`; the KumoKeep client only does backups.
 
@@ -1001,5 +1033,10 @@ Environment variables (a config file may be added later):
      shows and decrypts for the other member after they accept, and their
      edit reaches the owner).
    - *Next:* check with the mobile apps and browser extension.
-7. **Desktop client v2:** encrypted vault backups, restore and export.
+7. **Desktop client v2:**
+   - *Done:* encrypted vault backups (daily, kept 30 days then monthly for a
+     year), export to the apps' import format (password-protected or plain)
+     and restore into the current vault, in the CLI and in a Passwords tab of
+     the window. Checked with the official Bitwarden CLI (see
+     [Password backups](#password-backups)).
 8. **Hardening:** 2FA/passkeys, audit log UI, fuzzing, Docker image.

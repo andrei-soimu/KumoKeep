@@ -76,6 +76,16 @@ kumokeep-sync add --defaults                     # ~/KumoKeep, ~/Notes, ~/Pictur
 kumokeep-sync status
 ```
 
+If you allowed it when approving the computer, the client also keeps a daily
+encrypted backup of your password vault (30 days, then monthly for a year).
+Only your master password opens it:
+
+```bash
+kumokeep-sync vault                    # list backups
+kumokeep-sync vault export vault.json  # decrypt into a file the apps can import
+kumokeep-sync vault restore            # add the newest backup's items back to the vault
+```
+
 ## License
 
 AGPL-3.0. See [LICENSE](LICENSE).

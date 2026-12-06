@@ -117,6 +117,9 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("POST /api/v1/vault/two-factor/setup", s.requireSession(s.handleVaultTwoFactorSetup))
 	api.Handle("POST /api/v1/vault/two-factor", s.requireSession(s.handleVaultTwoFactorEnable))
 	api.Handle("POST /api/v1/vault/two-factor/disable", s.requireSession(s.handleVaultTwoFactorDisable))
+	// Backups for the desktop client: device tokens need vault.backup.
+	api.Handle("GET /api/v1/vault/backup", s.requireScope(auth.ScopeVaultBackup, s.handleVaultBackup))
+	api.Handle("POST /api/v1/vault/restore", s.requireScope(auth.ScopeVaultBackup, s.handleVaultRestore))
 	api.Handle("GET /api/v1/vault/orgs", s.requireSession(s.handleVaultOrgs))
 	api.Handle("POST /api/v1/vault/orgs", s.requireSession(s.handleVaultCreateOrg))
 	api.Handle("PATCH /api/v1/vault/orgs/{id}", s.requireSession(s.handleVaultRenameOrg))

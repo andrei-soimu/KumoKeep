@@ -39,7 +39,13 @@ export type Status = {
 	last_pass?: string;
 	pairs: Pair[];
 	activity: Activity[];
+	vault?: { last_backup?: string; backing?: boolean; error?: ErrorInfo };
 };
+
+export type VaultFile = { path: string; time: string; size: number };
+export type VaultBackups = { dir: string; files: VaultFile[] | null };
+export type VaultExportResult = { path: string; items: number; folders: number; problems?: string[] };
+export type VaultRestoreResult = { items: number; folders: number; problems?: string[] };
 
 export type AppState = { daemon: DaemonState; status: Status | null };
 export type Info = { language: string; hostname: string; home: string; version: string };
@@ -70,7 +76,13 @@ export const app = {
 	openWeb: () => call('OpenWeb'),
 	startService: () => call('StartService'),
 	autostart: () => call<boolean>('Autostart'),
-	setAutostart: (on: boolean) => call('SetAutostart', on)
+	setAutostart: (on: boolean) => call('SetAutostart', on),
+	vaultBackups: () => call<VaultBackups>('VaultBackups'),
+	vaultBackupNow: () => call<VaultFile>('VaultBackupNow'),
+	vaultExport: (backup: string, masterPassword: string, exportPassword: string) =>
+		call<VaultExportResult>('VaultExport', backup, masterPassword, exportPassword),
+	vaultRestore: (backup: string, backupPassword: string, currentPassword: string) =>
+		call<VaultRestoreResult>('VaultRestore', backup, backupPassword, currentPassword)
 };
 
 /** Follows the daemon's state; returns a function that stops following. */

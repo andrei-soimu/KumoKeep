@@ -54,6 +54,9 @@ func cmdStatus(ctx context.Context, w io.Writer) error {
 	default:
 		fmt.Fprintln(w, i18n.T("status_daemon_running"))
 	}
+	if line := lastBackupLine(st.Vault); line != "" {
+		fmt.Fprintln(w, line)
+	}
 	if len(st.Pairs) == 0 {
 		fmt.Fprintln(w, "\n"+i18n.T("no_pairs"))
 		return nil

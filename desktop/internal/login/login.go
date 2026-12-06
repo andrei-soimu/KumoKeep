@@ -86,7 +86,7 @@ func Login(ctx context.Context, c *api.Client, r Request) (api.Device, error) {
 	q := url.Values{
 		"device_name":           {r.DeviceName},
 		"device_kind":           {"desktop"},
-		"scope":                 {"files"},
+		"scope":                 {"files vault.backup"}, // the vault box is unticked unless the user ticks it
 		"redirect_uri":          {redirectURI},
 		"code_challenge":        {challenge},
 		"code_challenge_method": {"S256"},

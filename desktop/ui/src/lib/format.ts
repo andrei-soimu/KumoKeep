@@ -43,6 +43,16 @@ export function errorText(e: ErrorInfo): string {
 			return m.error_service_missing();
 		case 'not_synced':
 			return m.error_not_synced();
+		case 'vault_not_allowed':
+			return m.error_vault_not_allowed();
+		case 'vault_no_account':
+			return m.error_vault_no_account();
+		case 'wrong_password':
+			return m.error_wrong_password();
+		case 'vault_format':
+			return m.error_vault_format();
+		case 'file_exists':
+			return m.error_file_exists();
 		case 'sync_failed':
 			return e.message ?? e.code; // per-file details, in English
 	}

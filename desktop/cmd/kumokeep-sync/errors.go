@@ -41,6 +41,10 @@ var codes = []struct {
 	{control.CodeLoginDenied, login.ErrDenied},
 	{control.CodeLoginTimeout, login.ErrTimeout},
 	{control.CodeLoginCancelled, errLoginCancelled},
+	{control.CodeVaultNotAllowed, errVaultNotAllowed},
+	{control.CodeVaultNoAccount, errVaultNoAccount},
+	{control.CodeWrongPassword, errWrongPassword},
+	{control.CodeVaultFormat, errVaultFormat},
 }
 
 // toControl turns an error into a control error.

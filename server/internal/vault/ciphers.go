@@ -721,56 +721,13 @@ func (s *Service) pushChanges(au authed, t updateType, changes []change) {
 // handleImport adds many items and folders at once (an app's import from
 // another password manager or an export).
 func (s *Service) handleImport(w http.ResponseWriter, r *http.Request, au authed) {
-	var req struct {
-		Ciphers []map[string]json.RawMessage `json:"ciphers"`
-		Folders []struct {
-			Name string `json:"name"`
-		} `json:"folders"`
-		Relationships []struct {
-			Key   int `json:"key"`   // index into ciphers
-			Value int `json:"value"` // index into folders
-		} `json:"folderRelationships"`
-	}
+	var req Import
 	if err := decode(r, maxImportBody, &req); err != nil {
 		s.fail(w, r, err)
 		return
 	}
-	if len(req.Ciphers) > 10_000 || len(req.Folders) > 1_000 {
-		s.fail(w, r, badRequest("Import at most 10,000 items and 1,000 folders at once."))
-		return
-	}
 	userID := au.Account.UserID
-	err := s.inTx(r.Context(), userID, func(tx *sql.Tx) error {
-		folderIDs := make([]string, len(req.Folders))
-		for i, f := range req.Folders {
-			nf, err := s.createFolder(r.Context(), tx, userID, f.Name)
-			if err != nil {
-				return err
-			}
-			folderIDs[i] = nf.ID
-		}
-		folderOf := map[int]string{}
-		for _, rel := range req.Relationships {
-			if rel.Value >= 0 && rel.Value < len(folderIDs) {
-				folderOf[rel.Key] = folderIDs[rel.Value]
-			}
-		}
-		for i, raw := range req.Ciphers {
-			in, err := parseCipher(raw)
-			if err != nil {
-				return err
-			}
-			if in.OrgID != "" {
-				return badRequest("Import into a shared vault isn't supported. Import to your own vault, then share the items.")
-			}
-			in.FolderID = folderOf[i]
-			if _, err := s.insertCipher(r.Context(), tx, userID, in); err != nil {
-				return err
-			}
-		}
-		return nil
-	})
-	if err != nil {
+	if err := s.importItems(r.Context(), userID, req); err != nil {
 		s.fail(w, r, err)
 		return
 	}

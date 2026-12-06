@@ -20,6 +20,16 @@ Daily use:
   allow-deletes <pair>           Let a held mass deletion go ahead
   pause / resume                 Stop syncing for a while, and start again
 
+Password vault backups (kept for 30 days, then monthly for a year):
+  vault                          List the backups on this computer
+  vault backup                   Back up the vault now
+  vault export <file> [--backup FILE] [--plain]
+                                 Decrypt a backup into a file that apps compatible
+                                 with Bitwarden can import (password-protected
+                                 unless --plain)
+  vault restore [--backup FILE]  Add a backup's items back to the vault
+  Without --backup, the newest backup is used.
+
 When the sync service runs, these commands ask it to do the work.
 
 A <pair> is the id shown by "status", or the local folder.
@@ -43,6 +53,27 @@ err_paused = "Syncing is paused. Resume it with: kumokeep-sync resume"
 err_offline = "Can't reach the server ({{.Detail}}). Retrying every 30 seconds."
 err_local_missing = "The local folder is missing (unmounted disk?). Syncing this folder is paused, so nothing is deleted on the server."
 err_remote_missing = "The server folder is missing (moved or deleted?). Syncing this folder is paused, so nothing is deleted here."
+err_vault_not_allowed = "This computer may not back up the password vault. To allow it, sign out (kumokeep-sync logout), sign in again and tick “Download encrypted backups of your password vault”."
+err_vault_no_account = "There's no password vault for this account on the server yet. Set it up on the web app's Passwords page."
+err_wrong_password = "Wrong password."
+err_vault_format = "That file isn't a vault backup this version can read."
+err_passwords_differ = "The passwords don't match."
+err_file_exists = "{{.Path}} already exists; choose another file name."
+vault_none = "No vault backups on this computer yet."
+vault_dir = "Vault backups in {{.Dir}}:"
+vault_last_error = "The last backup failed: {{.Detail}}"
+vault_backed_up = "Backed up to {{.Path}}"
+vault_using = "Using the backup from {{.When}}."
+vault_prompt_master = "Master password when the backup was made: "
+vault_prompt_current = "The vault's master password now (Enter if the same): "
+vault_prompt_export = "A password for the export file: "
+vault_prompt_export_again = "The same password again: "
+vault_problem = "Couldn't read {{.Detail}}"
+vault_exported = "Exported to {{.Path}}: items {{.Items}}, folders {{.Folders}} (the trash is left out)."
+vault_export_plain_warning = "This file holds your passwords unencrypted: import it, then delete it."
+vault_restored = "Added to your vault: items {{.Items}}, folders {{.Folders}}. Items from shared vaults are now your own, and the backup's trash was left out."
+vault_status_last = "Password vault: backed up {{.When}}"
+vault_status_failed = "Password vault: the last backup failed: {{.Detail}}"
 warn_no_keyring = "No system keyring available: the sign-in is stored in {{.Path}} (readable only by you)."
 
 login_waiting = "Opening your browser to approve this computer. If it doesn't open, visit:"
@@ -84,6 +115,7 @@ ago_now = "just now"
 
 # Desktop app (kumokeep-desktop): tray menu and notifications.
 
+app_vault_export_title = "Save the vault export"
 app_choose_folder = "Choose a folder to sync"
 tray_connecting = "Connecting to the sync service…"
 tray_service_stopped = "The sync service isn't running"

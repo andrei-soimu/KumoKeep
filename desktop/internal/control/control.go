@@ -29,6 +29,9 @@ const (
 	MethodRemovePair    = "remove_pair"    // PairParams
 	MethodAllowDeletes  = "allow_deletes"  // PairParams
 	MethodRemoteFolders = "remote_folders" // → []string, server folder paths
+	MethodVaultBackups  = "vault_backups"  // → VaultBackups
+	MethodVaultBackup   = "vault_backup"   // back up now → VaultFile
+	MethodVaultRestore  = "vault_restore"  // VaultRestoreParams → VaultRestoreResult
 )
 
 // EventStatus is the only event.
@@ -83,6 +86,10 @@ const (
 	CodeLoginDenied     = "login_denied"      //
 	CodeLoginTimeout    = "login_timeout"     //
 	CodeLoginCancelled  = "login_cancelled"   //
+	CodeVaultNotAllowed = "vault_not_allowed" // this device may not back up the vault (sign in again to allow it)
+	CodeVaultNoAccount  = "vault_no_account"  // the user has no vault on the server
+	CodeWrongPassword   = "wrong_password"    // a master or export password
+	CodeVaultFormat     = "vault_format"      // a backup this client can't read
 	CodeBadRequest      = "bad_request"       //
 	CodeInternal        = "internal"          //
 )
@@ -110,6 +117,14 @@ type Status struct {
 	LastPass     time.Time  `json:"last_pass,omitzero"` // last pass that reached the server
 	Pairs        []Pair     `json:"pairs"`
 	Activity     []Activity `json:"activity"` // newest first
+	Vault        *Vault     `json:"vault,omitempty"` // while signed in
+}
+
+// Vault is how password vault backups are going.
+type Vault struct {
+	LastBackup time.Time `json:"last_backup,omitzero"` // newest file
+	Backing    bool      `json:"backing,omitempty"`    // a backup is running
+	Error      *Error    `json:"error,omitempty"`      // the last attempt failed
 }
 
 // Login is a sign-in in progress (URL set) or one that failed (Error set).
@@ -188,4 +203,30 @@ type AddDefaultsResult struct {
 type Skipped struct {
 	Local string `json:"local"`
 	Error *Error `json:"error"`
+}
+
+// VaultBackups lists the backup files, newest first.
+type VaultBackups struct {
+	Dir   string      `json:"dir"`
+	Files []VaultFile `json:"files"`
+}
+
+type VaultFile struct {
+	Path string    `json:"path"`
+	Time time.Time `json:"time"`
+	Size int64     `json:"size"`
+}
+
+// VaultRestoreParams restores a backup into the current vault. The
+// passwords are used for this request only and never stored.
+type VaultRestoreParams struct {
+	Backup          string `json:"backup"`           // a backup file's path
+	BackupPassword  string `json:"backup_password"`  // the master password when the backup was made
+	CurrentPassword string `json:"current_password"` // the vault's master password now
+}
+
+type VaultRestoreResult struct {
+	Items    int      `json:"items"`
+	Folders  int      `json:"folders"`
+	Problems []string `json:"problems,omitempty"` // items that couldn't be read
 }

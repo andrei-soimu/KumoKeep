@@ -95,6 +95,7 @@ func cmdRun(ctx context.Context) error {
 		go d.watchLoop(ctx)
 	}
 	go d.eventLoop(ctx)
+	go d.vaultLoop(ctx)
 	return d.loop(ctx)
 }
 
@@ -126,6 +127,10 @@ type daemon struct {
 	login        *loginRun
 	activity     []control.Activity // newest last
 	waiting      []chan passOutcome // want a pass that starts later
+	vaultBacking bool               // a vault backup is running
+	vaultErr     *control.Error     // the last vault backup failed
+
+	vaultMu sync.Mutex // one vault backup or restore at a time
 
 	watcher *fsnotify.Watcher
 	noWatch bool // only touched by the loop goroutine
@@ -208,7 +213,7 @@ func (d *daemon) updateCfg(f func(*config.Config)) {
 
 // setEngine swaps the engine; d.mu is held.
 func (d *daemon) setEngine(eng *syncengine.Engine) {
-	d.eng, d.revoked, d.offline = eng, false, nil
+	d.eng, d.revoked, d.offline, d.vaultErr = eng, false, nil, nil
 	close(d.engChanged)
 	d.engChanged = make(chan struct{})
 }
@@ -385,6 +390,9 @@ func (d *daemon) status(ctx context.Context) (control.Status, error) {
 	if l := d.login; l != nil {
 		st.Login = &control.Login{Server: l.server, URL: l.url, Error: l.err}
 	}
+	if d.eng != nil {
+		st.Vault = d.vaultStatus()
+	}
 	d.mu.Unlock()
 
 	pairs, err := pairStatuses(ctx, d.db, cfg)
@@ -547,8 +555,46 @@ func (d *daemon) handle1(ctx context.Context, method string, params json.RawMess
 			return nil, errNotSignedIn
 		}
 		return remoteFolders(ctx, d.db)
+
+	case control.MethodVaultBackups:
+		return toControlFiles(vaultStore(d.paths))
+
+	case control.MethodVaultBackup:
+		eng := d.engine()
+		if eng == nil {
+			return nil, errNotSignedIn
+		}
+		f, err := d.backupNow(ctx, eng.API)
+		if err != nil {
+			return nil, err
+		}
+		return control.VaultFile(f), nil
+
+	case control.MethodVaultRestore:
+		p, err := decode[control.VaultRestoreParams](params)
+		if err != nil {
+			return nil, err
+		}
+		eng := d.engine()
+		if eng == nil {
+			return nil, errNotSignedIn
+		}
+		d.vaultMu.Lock()
+		defer d.vaultMu.Unlock()
+		res, err := restoreVault(ctx, eng.API, p)
+		if err == nil {
+			d.log.Info("password vault restored from a backup", "file", p.Backup, "items", res.Items, "problems", len(res.Problems))
+		}
+		return res, err
 	}
 	return nil, &control.Error{Code: control.CodeBadRequest, Message: "unknown method " + method}
+}
+
+// engine returns the signed-in account's engine, or nil.
+func (d *daemon) engine() *syncengine.Engine {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.eng
 }
 
 // syncNow asks for a pass; with wait, it returns that pass's results.

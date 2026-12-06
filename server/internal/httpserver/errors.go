@@ -18,6 +18,7 @@ var statusByCode = map[string]int{
 	"name_taken":              http.StatusConflict,
 	"version_conflict":        http.StatusConflict,
 	"upload_offset_mismatch":  http.StatusConflict,
+	"too_large":               http.StatusRequestEntityTooLarge,
 	"upload_too_large":        http.StatusRequestEntityTooLarge,
 	"upload_busy":             http.StatusLocked,
 	"quota_exceeded":          http.StatusInsufficientStorage,

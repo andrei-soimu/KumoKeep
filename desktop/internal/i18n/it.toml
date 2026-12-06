@@ -19,6 +19,16 @@ Uso quotidiano:
   allow-deletes <coppia>         Consenti un’eliminazione di massa in attesa
   pause / resume                 Sospendi la sincronizzazione per un po’, e riprendila
 
+Backup della cassaforte delle password (conservati per 30 giorni, poi uno al mese per un anno):
+  vault                          Elenca i backup su questo computer
+  vault backup                   Esegui ora il backup della cassaforte
+  vault export <file> [--backup FILE] [--plain]
+                                 Decifra un backup in un file importabile dalle app
+                                 compatibili con Bitwarden (protetto da password,
+                                 salvo con --plain)
+  vault restore [--backup FILE]  Rimetti nella cassaforte gli elementi di un backup
+  Senza --backup si usa il backup più recente.
+
 Quando il servizio di sincronizzazione è attivo, questi comandi gli chiedono di fare il lavoro.
 
 Una <coppia> è l’id mostrato da "status", oppure la cartella locale.
@@ -42,6 +52,27 @@ err_paused = "La sincronizzazione è in pausa. Riprendila con: kumokeep-sync res
 err_offline = "Impossibile raggiungere il server ({{.Detail}}). Nuovo tentativo ogni 30 secondi."
 err_local_missing = "La cartella locale non c’è (disco non montato?). La sincronizzazione di questa cartella è in pausa, quindi niente viene eliminato sul server."
 err_remote_missing = "La cartella sul server non c’è (spostata o eliminata?). La sincronizzazione di questa cartella è in pausa, quindi niente viene eliminato qui."
+err_vault_not_allowed = "Questo computer non può fare il backup della cassaforte delle password. Per consentirlo, esci (kumokeep-sync logout), accedi di nuovo e spunta “Scaricare backup cifrati della cassaforte delle password”."
+err_vault_no_account = "Sul server non c’è ancora una cassaforte delle password per questo account. Configurala nella pagina Password dell’app web."
+err_wrong_password = "Password errata."
+err_vault_format = "Quel file non è un backup della cassaforte leggibile da questa versione."
+err_passwords_differ = "Le password non coincidono."
+err_file_exists = "{{.Path}} esiste già; scegli un altro nome."
+vault_none = "Ancora nessun backup della cassaforte su questo computer."
+vault_dir = "Backup della cassaforte in {{.Dir}}:"
+vault_last_error = "L’ultimo backup non è riuscito: {{.Detail}}"
+vault_backed_up = "Backup salvato in {{.Path}}"
+vault_using = "Uso il backup del {{.When}}."
+vault_prompt_master = "Password principale al momento del backup: "
+vault_prompt_current = "Password principale attuale della cassaforte (Invio se è la stessa): "
+vault_prompt_export = "Una password per il file esportato: "
+vault_prompt_export_again = "Di nuovo la stessa password: "
+vault_problem = "Impossibile leggere {{.Detail}}"
+vault_exported = "Esportazione in {{.Path}}: elementi {{.Items}}, cartelle {{.Folders}} (il cestino è escluso)."
+vault_export_plain_warning = "Questo file contiene le tue password in chiaro: importalo, poi eliminalo."
+vault_restored = "Aggiunti alla tua cassaforte: elementi {{.Items}}, cartelle {{.Folders}}. Gli elementi delle casseforti condivise ora sono tuoi, e il cestino del backup è stato escluso."
+vault_status_last = "Cassaforte delle password: backup {{.When}}"
+vault_status_failed = "Cassaforte delle password: l’ultimo backup non è riuscito: {{.Detail}}"
 warn_no_keyring = "Nessun portachiavi di sistema disponibile: l’accesso è salvato in {{.Path}} (leggibile solo da te)."
 
 login_waiting = "Apro il browser per approvare questo computer. Se non si apre, visita:"
@@ -83,6 +114,7 @@ ago_now = "proprio ora"
 
 # App desktop (kumokeep-desktop): menu dell’area di notifica e notifiche.
 
+app_vault_export_title = "Salva l’esportazione della cassaforte"
 app_choose_folder = "Scegli una cartella da sincronizzare"
 tray_connecting = "Connessione al servizio di sincronizzazione…"
 tray_service_stopped = "Il servizio di sincronizzazione non è attivo"

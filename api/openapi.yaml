@@ -1491,6 +1491,99 @@ paths:
         "403": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /vault/backup:
+    get:
+      operationId: getVaultBackup
+      summary: The whole vault, still encrypted, as a backup file
+      description: |
+        For the desktop client's backups. Everything the user can see
+        (trash included, attachment files not), still encrypted, with what
+        it takes to open it with the master password: the key derivation
+        settings, the email (the salt), the user key wrapped by the master
+        key, the private key wrapped by the user key, and each shared
+        vault's key wrapped with the user's public key. Folders,
+        collections and items are in the apps' sync shape. Needs a device
+        with `vault.backup`, or a browser session.
+      tags: [vault]
+      security: [{ session: [] }, { device: [vault.backup] }]
+      responses:
+        "200":
+          description: The backup
+          headers:
+            Cache-Control: { schema: { type: string, const: no-store } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [format, version, created_at, email, kdf, user_key, private_key, orgs, folders, collections, ciphers]
+                properties:
+                  format: { type: string, const: kumokeep-vault-backup }
+                  version: { type: integer, const: 1 }
+                  created_at: { type: string, format: date-time }
+                  email: { type: string }
+                  kdf:
+                    type: object
+                    properties:
+                      type: { type: integer, description: "0 PBKDF2-SHA256, 1 Argon2id" }
+                      iterations: { type: integer }
+                      memory: { type: [integer, "null"], description: MiB (Argon2id) }
+                      parallelism: { type: [integer, "null"] }
+                  user_key: { type: string }
+                  private_key: { type: string }
+                  orgs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string }
+                        name: { type: string }
+                        key: { type: string, description: The vault key, RSA-wrapped with the user's public key }
+                  folders: { type: array, items: { type: object } }
+                  collections: { type: array, items: { type: object } }
+                  ciphers: { type: array, items: { type: object } }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+  /vault/restore:
+    post:
+      operationId: restoreVault
+      summary: Add items from a backup to the vault
+      description: |
+        The client decrypts a backup and re-encrypts its items and folders
+        with the current user key; they are added as new personal items
+        (nothing is replaced), in the apps' import shape. The current master
+        password's hash is checked like a browser request (failures count
+        toward the sign-in limit). An item may name an existing folder of
+        the user's with `folderId` instead of a relationship. Needs a
+        device with `vault.backup`, or a browser session. At most 10,000
+        items and 1,000 folders, 50 MiB.
+      tags: [vault]
+      security: [{ session: [] }, { device: [vault.backup] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [master_password_hash]
+              properties:
+                master_password_hash: { type: string }
+                ciphers: { type: array, items: { type: object }, description: Items in the apps' cipher shape, without organizationId }
+                folders: { type: array, items: { type: object, properties: { name: { type: string } } } }
+                folderRelationships:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      key: { type: integer, description: Index into ciphers }
+                      value: { type: integer, description: Index into folders }
+      responses:
+        "204": { description: Added }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
   /usage:
     get:
       operationId: getUsage
@@ -1723,7 +1816,8 @@ components:
       description: |
         A device access token from `/devices/token`. Limited to the device's
         scopes: `files` covers `/files`, `/trash`, `/usage`, `/sync` and
-        `/uploads`. Account and device management need a browser session.
+        `/uploads`; `vault.backup` covers `/vault/backup` and
+        `/vault/restore`. Account and device management need a browser session.
         An expired token gets 401 with `WWW-Authenticate: Bearer
         error="invalid_token"`: refresh and retry.
 

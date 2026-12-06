@@ -77,6 +77,8 @@ func dispatch(ctx context.Context, args []string) error {
 		return cmdSync(ctx)
 	case "run":
 		return cmdRun(ctx)
+	case "vault":
+		return cmdVault(ctx, args)
 	case "version":
 		fmt.Println(version)
 		return nil
@@ -127,6 +129,20 @@ func describe(err error) string {
 		return i18n.T("err_local_missing")
 	case errors.Is(err, syncengine.ErrRemoteMissing):
 		return i18n.T("err_remote_missing")
+	case errors.Is(err, errVaultNotAllowed):
+		return i18n.T("err_vault_not_allowed")
+	case errors.Is(err, errVaultNoAccount):
+		return i18n.T("err_vault_no_account")
+	case errors.Is(err, errWrongPassword):
+		return i18n.T("err_wrong_password")
+	case errors.Is(err, errVaultFormat):
+		return i18n.T("err_vault_format")
+	case errors.Is(err, errPasswordsDiffer):
+		return i18n.T("err_passwords_differ")
+	case errors.Is(err, errFileExists):
+		return i18n.T("err_file_exists", map[string]any{"Path": strings.TrimPrefix(err.Error(), errFileExists.Error()+": ")})
+	case errors.Is(err, errNoBackups):
+		return i18n.T("vault_none")
 	}
 	return err.Error()
 }

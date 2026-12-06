@@ -12,11 +12,12 @@
 	import Folders from './lib/Folders.svelte';
 	import Activity from './lib/Activity.svelte';
 	import Settings from './lib/Settings.svelte';
+	import VaultBackups from './lib/VaultBackups.svelte';
 
 	let { info }: { info: Info } = $props();
 
 	let appState = $state<AppState>({ daemon: 'connecting', status: null });
-	let tab = $state<'folders' | 'activity' | 'settings'>('folders');
+	let tab = $state<'folders' | 'activity' | 'vault' | 'settings'>('folders');
 	let now = $state(Date.now());
 	let actionError = $state('');
 	let busy = $state(false);
@@ -133,6 +134,9 @@
 			<button class:active={tab === 'activity'} onclick={() => (tab = 'activity')}>
 				<Icon name="activity" size={16} />{m.tab_activity()}
 			</button>
+			<button class:active={tab === 'vault'} onclick={() => (tab = 'vault')}>
+				<Icon name="lock" size={16} />{m.tab_vault()}
+			</button>
 			<button class:active={tab === 'settings'} onclick={() => (tab = 'settings')}>
 				<Icon name="settings" size={16} />{m.tab_settings()}
 			</button>
@@ -143,6 +147,8 @@
 				<Folders {status} {now} />
 			{:else if tab === 'activity'}
 				<Activity {status} {now} />
+			{:else if tab === 'vault'}
+				<VaultBackups {status} {now} />
 			{:else}
 				<Settings {status} {info} />
 			{/if}

@@ -22,6 +22,7 @@ import (
 type Paths struct {
 	Config  string // config.json, credentials file fallback
 	State   string // sync.db
+	Data    string // vault backups
 	Runtime string // lock file, control socket
 }
 
@@ -40,6 +41,7 @@ func DefaultPaths() (Paths, error) {
 	p := Paths{
 		Config: filepath.Join(xdg("XDG_CONFIG_HOME", ".config"), "kumokeep"),
 		State:  filepath.Join(xdg("XDG_STATE_HOME", ".local/state"), "kumokeep"),
+		Data:   filepath.Join(xdg("XDG_DATA_HOME", ".local/share"), "kumokeep"),
 	}
 	if rt := os.Getenv("XDG_RUNTIME_DIR"); filepath.IsAbs(rt) {
 		p.Runtime = filepath.Join(rt, "kumokeep")
@@ -53,6 +55,9 @@ func (p Paths) ConfigFile() string { return filepath.Join(p.Config, "config.json
 func (p Paths) StateDB() string    { return filepath.Join(p.State, "sync.db") }
 func (p Paths) LockFile() string   { return filepath.Join(p.Runtime, "sync.lock") }
 func (p Paths) SocketFile() string { return filepath.Join(p.Runtime, "sync.sock") }
+
+// VaultBackups is the folder of password vault backups.
+func (p Paths) VaultBackups() string { return filepath.Join(p.Data, "vault-backups") }
 
 // MkdirAll creates the directories, private to the user.
 func (p Paths) MkdirAll() error {
