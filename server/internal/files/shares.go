@@ -19,7 +19,9 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/db/store"
 )
 
-// Share links: read-only public access to one file or folder.
+// Share links: read-only public access to one file or folder, or to an
+// album (the photos service checks the album and serves its photos; here
+// it's only the link).
 
 const (
 	MaxShares            = 1000
@@ -43,7 +45,7 @@ var (
 // Share is a link with the current state of what it points to.
 type Share struct {
 	store.Share
-	Node Node
+	Node Node // zero for an album link
 	// Live is false while the node is in the trash: the link doesn't work
 	// then, and works again if it is restored.
 	Live bool
@@ -67,47 +69,65 @@ func (s *Service) CreateShare(ctx context.Context, userID, nodeID, password stri
 	if err != nil {
 		return Share{}, err
 	}
-	var pwHash sql.NullString
-	if password != "" {
-		if utf8.RuneCountInString(password) < MinSharePasswordLen || len(password) > auth.MaxPasswordLen {
-			return Share{}, ErrInvalidSharePassword
-		}
-		h, err := auth.HashPassword(password)
-		if err != nil {
-			return Share{}, err
-		}
-		pwHash = sql.NullString{String: h, Valid: true}
-	}
-	var exp sql.NullInt64
-	if expiresAt != nil {
-		if !expiresAt.After(s.now()) {
-			return Share{}, ErrInvalidExpiry
-		}
-		exp = sql.NullInt64{Int64: expiresAt.Unix(), Valid: true}
-	}
-	if c, err := s.q.CountShares(ctx, userID); err != nil {
-		return Share{}, err
-	} else if c >= MaxShares {
-		return Share{}, ErrTooManyShares
-	}
-	token, err := newShareToken()
-	if err != nil {
-		return Share{}, err
-	}
-	sh, err := s.q.CreateShare(ctx, store.CreateShareParams{
-		ID: uuid.NewString(), UserID: userID, NodeID: n.ID, Token: token,
-		PasswordHash: pwHash, ExpiresAt: exp, CreatedAt: s.now().Unix(),
-	})
+	sh, err := s.createShare(ctx, userID, nullStr(n.ID), sql.NullString{}, password, expiresAt)
 	if err != nil {
 		return Share{}, err
 	}
 	return Share{Share: sh, Node: n, Live: true}, nil
 }
 
+// CreateAlbumShare makes a link to an album, which the caller has checked
+// is the user's.
+func (s *Service) CreateAlbumShare(ctx context.Context, userID, albumID, password string, expiresAt *time.Time) (Share, error) {
+	sh, err := s.createShare(ctx, userID, sql.NullString{}, nullStr(albumID), password, expiresAt)
+	if err != nil {
+		return Share{}, err
+	}
+	return Share{Share: sh, Live: true}, nil
+}
+
+func (s *Service) createShare(ctx context.Context, userID string, nodeID, albumID sql.NullString, password string, expiresAt *time.Time) (store.Share, error) {
+	var pwHash sql.NullString
+	if password != "" {
+		if utf8.RuneCountInString(password) < MinSharePasswordLen || len(password) > auth.MaxPasswordLen {
+			return store.Share{}, ErrInvalidSharePassword
+		}
+		h, err := auth.HashPassword(password)
+		if err != nil {
+			return store.Share{}, err
+		}
+		pwHash = sql.NullString{String: h, Valid: true}
+	}
+	var exp sql.NullInt64
+	if expiresAt != nil {
+		if !expiresAt.After(s.now()) {
+			return store.Share{}, ErrInvalidExpiry
+		}
+		exp = sql.NullInt64{Int64: expiresAt.Unix(), Valid: true}
+	}
+	if c, err := s.q.CountShares(ctx, userID); err != nil {
+		return store.Share{}, err
+	} else if c >= MaxShares {
+		return store.Share{}, ErrTooManyShares
+	}
+	token, err := newShareToken()
+	if err != nil {
+		return store.Share{}, err
+	}
+	return s.q.CreateShare(ctx, store.CreateShareParams{
+		ID: uuid.NewString(), UserID: userID, NodeID: nodeID, AlbumID: albumID, Token: token,
+		PasswordHash: pwHash, ExpiresAt: exp, CreatedAt: s.now().Unix(),
+	})
+}
+
 func (s *Service) withNodes(ctx context.Context, userID string, rows []store.Share) ([]Share, error) {
 	out := make([]Share, 0, len(rows))
 	for _, sh := range rows {
-		n, err := s.q.GetNode(ctx, store.GetNodeParams{ID: sh.NodeID, UserID: userID})
+		if !sh.NodeID.Valid { // an album: the album's there while the link is
+			out = append(out, Share{Share: sh, Live: true})
+			continue
+		}
+		n, err := s.q.GetNode(ctx, store.GetNodeParams{ID: sh.NodeID.String, UserID: userID})
 		if err != nil {
 			return nil, err
 		}
@@ -134,7 +154,17 @@ func (s *Service) ListNodeShares(ctx context.Context, userID, nodeID string) ([]
 	if _, err := s.Get(ctx, userID, nodeID); err != nil {
 		return nil, err
 	}
-	rows, err := s.q.ListNodeShares(ctx, store.ListNodeSharesParams{UserID: userID, NodeID: nodeID})
+	rows, err := s.q.ListNodeShares(ctx, store.ListNodeSharesParams{UserID: userID, NodeID: nullStr(nodeID)})
+	if err != nil {
+		return nil, err
+	}
+	return s.withNodes(ctx, userID, rows)
+}
+
+// ListAlbumShares returns the active links to an album the caller has
+// checked is the user's.
+func (s *Service) ListAlbumShares(ctx context.Context, userID, albumID string) ([]Share, error) {
+	rows, err := s.q.ListAlbumShares(ctx, store.ListAlbumSharesParams{UserID: userID, AlbumID: nullStr(albumID)})
 	if err != nil {
 		return nil, err
 	}
@@ -159,13 +189,17 @@ func (s *Service) RevokeShare(ctx context.Context, userID, id string) error {
 
 // PublicShare is a link opened by a visitor. Everything a visitor can reach
 // is resolved from Root downwards, one validated name at a time, so nothing
-// outside the shared node is reachable.
+// outside the shared node is reachable. An album link has no Root: the
+// photos service serves the album's photos.
 type PublicShare struct {
 	store.Share
 	Root Node
 }
 
 func (ps PublicShare) NeedsPassword() bool { return ps.PasswordHash.Valid }
+
+// Album is the album an album link points to, or "".
+func (ps PublicShare) Album() string { return ps.AlbumID.String }
 
 // OpenShare looks up a link by its token. Unknown, revoked, and trashed or
 // deleted targets are all ErrNotFound; an expired link is ErrShareExpired.
@@ -183,7 +217,10 @@ func (s *Service) OpenShare(ctx context.Context, token string) (PublicShare, err
 	if sh.ExpiresAt.Valid && sh.ExpiresAt.Int64 <= s.now().Unix() {
 		return PublicShare{}, ErrShareExpired
 	}
-	root, err := s.getLive(ctx, s.q, s.db, sh.UserID, sh.NodeID)
+	if !sh.NodeID.Valid {
+		return PublicShare{Share: sh}, nil // an album (deleted with it)
+	}
+	root, err := s.getLive(ctx, s.q, s.db, sh.UserID, sh.NodeID.String)
 	if err != nil {
 		return PublicShare{}, err // ErrNotFound while in the trash
 	}
@@ -218,7 +255,7 @@ func (s *Service) CheckShareAccess(ps PublicShare, accessToken string) error {
 // The returned node's Path is relative to the shared node ("/" for itself).
 func (s *Service) ShareResolve(ctx context.Context, ps PublicShare, rel string) (Node, error) {
 	parts, err := SplitPath(rel)
-	if err != nil {
+	if err != nil || ps.Root.ID == "" { // an album link has no files to browse
 		return Node{}, ErrNotFound
 	}
 	n := ps.Root

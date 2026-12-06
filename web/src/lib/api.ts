@@ -222,10 +222,14 @@ export type CreatedAppPassword = {
 
 export type Share = {
 	id: string;
-	node_id: string;
+	/** A file or folder link. */
+	node_id: string | null;
+	/** An album link. */
+	album_id: string | null;
 	url: string;
 	name: string;
-	kind: 'file' | 'dir';
+	kind: 'file' | 'dir' | 'album';
+	/** Empty for an album. */
 	path: string;
 	has_password: boolean;
 	expires_at: string | null;
@@ -246,12 +250,21 @@ export type PublicNode = {
 	mtime_ms: number;
 };
 
+/** An album as a share visitor sees it. */
+export type PublicAlbum = { name: string; kind: 'album'; path: '/'; count: number; sort: AlbumSort };
+
 export type PublicShareInfo = {
 	password_required: boolean;
 	expires_at: string | null;
 	/** Absent until a password-protected link is unlocked. */
-	item?: PublicNode;
+	item?: PublicNode | PublicAlbum;
 };
+
+/** A photo in a shared album: no path, place or camera. */
+export type PublicPhoto = Pick<
+	Photo,
+	'id' | 'name' | 'kind' | 'mime' | 'size' | 'taken_at' | 'width' | 'height' | 'duration_ms' | 'state' | 'thumb_version'
+>;
 
 export type Usage = { used_bytes: number; quota_bytes: number | null };
 
@@ -492,6 +505,9 @@ export const api = {
 		forNode: (nodeId: string) => request<{ shares: Share[] }>('GET', `/files/${enc(nodeId)}/shares`),
 		create: (nodeId: string, opts: { password?: string; expires_at?: string }) =>
 			request<Share>('POST', `/files/${enc(nodeId)}/shares`, opts),
+		forAlbum: (albumId: string) => request<{ shares: Share[] }>('GET', `/albums/${enc(albumId)}/shares`),
+		createForAlbum: (albumId: string, opts: { password?: string; expires_at?: string }) =>
+			request<Share>('POST', `/albums/${enc(albumId)}/shares`, opts),
 		revoke: (id: string) => request<void>('DELETE', `/shares/${enc(id)}`)
 	},
 
@@ -511,7 +527,23 @@ export const api = {
 				accessHeader(access)
 			),
 		contentUrl: (token: string, path: string, access = '') =>
-			`/api/v1/public/shares/${enc(token)}/content?path=${enc(path)}${access ? `&access=${enc(access)}` : ''}`
+			`/api/v1/public/shares/${enc(token)}/content?path=${enc(path)}${access ? `&access=${enc(access)}` : ''}`,
+		/** Everything in the folder at path (or the album) as a zip. */
+		zipUrl: (token: string, path = '/', access = '') =>
+			`/api/v1/public/shares/${enc(token)}/zip?path=${enc(path)}${access ? `&access=${enc(access)}` : ''}`,
+		/** Form action for a zip of some of an album's photos (fields ids, access). */
+		zipAction: (token: string) => `/api/v1/public/shares/${enc(token)}/zip`,
+		photos: (token: string, cursor = '', access = '') =>
+			request<{ photos: PublicPhoto[]; next: string | null }>(
+				'GET',
+				`/public/shares/${enc(token)}/photos${cursor ? `?cursor=${enc(cursor)}` : ''}`,
+				undefined,
+				accessHeader(access)
+			),
+		thumbnailUrl: (token: string, p: PublicPhoto, size: 's' | 'l', access = '') =>
+			`/api/v1/public/shares/${enc(token)}/photos/${enc(p.id)}/thumbnail?size=${size}&v=${p.thumb_version}${access ? `&access=${enc(access)}` : ''}`,
+		photoUrl: (token: string, id: string, access = '', download = false) =>
+			`/api/v1/public/shares/${enc(token)}/photos/${enc(id)}/content?${download ? 'download=1&' : ''}${access ? `access=${enc(access)}` : ''}`
 	},
 
 	notes: {

@@ -20,14 +20,16 @@
 
 	const folderHref = (path: string) =>
 		'/files' + path.split('/').slice(0, -1).map(encodeURIComponent).join('/');
+	const href = $derived(share.album_id ? `/photos?album=${encodeURIComponent(share.album_id)}` : folderHref(share.path));
+	const label = $derived(share.album_id ? share.name : share.path);
 	const expired = $derived(share.expires_at !== null && new Date(share.expires_at).getTime() <= Date.now());
 </script>
 
 <li class="row" class:unavailable={!share.available}>
 	{#if showPath}
 		<div class="what">
-			<Icon name={share.kind === 'dir' ? 'folder' : 'file'} />
-			<a href={folderHref(share.path)} class="path" title={share.path}>{share.path}</a>
+			<Icon name={share.kind === 'album' ? 'photo' : share.kind === 'dir' ? 'folder' : 'file'} />
+			<a {href} class="path" title={label}>{label}</a>
 		</div>
 	{/if}
 	<div class="url-line">

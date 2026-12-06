@@ -1,8 +1,8 @@
-<script lang="ts">
+<script lang="ts" generics="P extends PublicPhoto">
 	// Photos as a grid of square tiles, grouped by the month they were taken
 	// unless grouped is false (an album in the order its photos were added).
 	import Icon from './Icon.svelte';
-	import { api, type Photo } from './api';
+	import { api, type Photo, type PublicPhoto } from './api';
 	import { getLocale, photoDate } from './i18n';
 	import { m } from './paraglide/messages.js';
 
@@ -12,10 +12,13 @@
 		onopen,
 		ontoggle,
 		onmore,
-		grouped = true
+		grouped = true,
+		thumbnailUrl = (p) => api.photos.thumbnailUrl(p as unknown as Photo, 's')
 	}: {
-		photos: Photo[];
+		photos: P[];
 		grouped?: boolean;
+		/** Where tiles come from; a shared album's own URLs on its page. */
+		thumbnailUrl?: (p: P) => string;
 		selected: Set<string>;
 		onopen: (index: number) => void;
 		ontoggle: (id: string, range: boolean) => void;
@@ -26,7 +29,7 @@
 	const groups = $derived.by(() => {
 		if (!grouped) return [{ key: 'all', label: '', items: photos.map((photo, index) => ({ photo, index })) }];
 		const locale = getLocale();
-		const out: { key: string; label: string; items: { photo: Photo; index: number }[] }[] = [];
+		const out: { key: string; label: string; items: { photo: P; index: number }[] }[] = [];
 		photos.forEach((photo, index) => {
 			const { date, timeZone } = photoDate(photo.taken_at);
 			const key = new Intl.DateTimeFormat('en-CA', { year: 'numeric', month: '2-digit', timeZone }).format(date);
@@ -41,9 +44,8 @@
 		return out;
 	});
 
-	function src(p: Photo): string | null {
-		if (p.thumb_version > 0) return api.photos.thumbnailUrl(p, 's');
-		return null;
+	function src(p: P): string | null {
+		return p.thumb_version > 0 ? thumbnailUrl(p) : null;
 	}
 
 	function duration(ms = 0) {

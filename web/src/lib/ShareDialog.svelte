@@ -1,12 +1,18 @@
 <script lang="ts">
-	import { api, type FileNode, type Share } from './api';
+	import { api, type Album, type FileNode, type Share } from './api';
 	import { errorMessage, formatDate } from './i18n';
 	import Icon from './Icon.svelte';
 	import { m } from './paraglide/messages.js';
 	import ShareLinkRow from './ShareLinkRow.svelte';
 
-	// Create and manage share links for one file or folder.
-	let { node, onclose }: { node: FileNode | null; onclose: () => void } = $props();
+	// Create and manage share links for one file, folder or album.
+	let {
+		node = null,
+		album = null,
+		onclose
+	}: { node?: FileNode | null; album?: Album | null; onclose: () => void } = $props();
+	const target = $derived(node ?? album);
+	const list = () => (node ? api.shares.forNode(node.id) : api.shares.forAlbum(album!.id));
 
 	let dialog: HTMLDialogElement | undefined = $state();
 	let shares = $state<Share[] | null>(null);
@@ -23,22 +29,21 @@
 	};
 
 	$effect(() => {
-		if (!node || !dialog) return;
+		if (!target || !dialog) return;
 		shares = null;
 		error = '';
 		usePassword = useExpiry = false;
 		password = '';
 		expiryDate = tomorrow();
 		dialog.showModal();
-		api.shares
-			.forNode(node.id)
+		list()
 			.then((r) => (shares = r.shares))
 			.catch((err) => (error = errorMessage(err)));
 	});
 
 	async function create(e: SubmitEvent) {
 		e.preventDefault();
-		if (!node) return;
+		if (!target) return;
 		error = '';
 		busy = true;
 		try {
@@ -46,7 +51,7 @@
 			if (usePassword) opts.password = password;
 			// The link works until the end of the chosen day, in the owner's time zone.
 			if (useExpiry && expiryDate) opts.expires_at = new Date(`${expiryDate}T23:59:59`).toISOString();
-			const sh = await api.shares.create(node.id, opts);
+			const sh = node ? await api.shares.create(node.id, opts) : await api.shares.createForAlbum(album!.id, opts);
 			shares = [sh, ...(shares ?? [])];
 			usePassword = useExpiry = false;
 			password = '';
@@ -69,14 +74,16 @@
 </script>
 
 <dialog bind:this={dialog} onclose={onclose} aria-labelledby="share-title">
-	{#if node}
+	{#if target}
 		<header>
-			<h2 id="share-title">{m.share_dialog_title({ name: node.name })}</h2>
+			<h2 id="share-title">{m.share_dialog_title({ name: target.name })}</h2>
 			<button type="button" class="icon-btn" aria-label={m.share_close()} onclick={() => dialog?.close()}>
 				<Icon name="close" />
 			</button>
 		</header>
-		<p class="note">{node.kind === 'dir' ? m.share_note_folder() : m.share_note_file()}</p>
+		<p class="note">
+			{!node ? m.share_note_album() : node.kind === 'dir' ? m.share_note_folder() : m.share_note_file()}
+		</p>
 
 		{#if error}<p class="error" role="alert">{error}</p>{/if}
 

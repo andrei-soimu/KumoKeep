@@ -36,15 +36,16 @@ func (q *Queries) CountShares(ctx context.Context, userID string) (int64, error)
 }
 
 const createShare = `-- name: CreateShare :one
-INSERT INTO shares (id, user_id, node_id, token, password_hash, expires_at, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
-RETURNING id, user_id, node_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at
+INSERT INTO shares (id, user_id, node_id, album_id, token, password_hash, expires_at, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+RETURNING id, user_id, node_id, album_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at
 `
 
 type CreateShareParams struct {
 	ID           string
 	UserID       string
-	NodeID       string
+	NodeID       sql.NullString
+	AlbumID      sql.NullString
 	Token        string
 	PasswordHash sql.NullString
 	ExpiresAt    sql.NullInt64
@@ -56,6 +57,7 @@ func (q *Queries) CreateShare(ctx context.Context, arg CreateShareParams) (Share
 		arg.ID,
 		arg.UserID,
 		arg.NodeID,
+		arg.AlbumID,
 		arg.Token,
 		arg.PasswordHash,
 		arg.ExpiresAt,
@@ -66,6 +68,7 @@ func (q *Queries) CreateShare(ctx context.Context, arg CreateShareParams) (Share
 		&i.ID,
 		&i.UserID,
 		&i.NodeID,
+		&i.AlbumID,
 		&i.Token,
 		&i.PasswordHash,
 		&i.ExpiresAt,
@@ -78,7 +81,7 @@ func (q *Queries) CreateShare(ctx context.Context, arg CreateShareParams) (Share
 }
 
 const getShareByToken = `-- name: GetShareByToken :one
-SELECT id, user_id, node_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at FROM shares WHERE token = ? AND revoked_at IS NULL
+SELECT id, user_id, node_id, album_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at FROM shares WHERE token = ? AND revoked_at IS NULL
 `
 
 func (q *Queries) GetShareByToken(ctx context.Context, token string) (Share, error) {
@@ -88,6 +91,7 @@ func (q *Queries) GetShareByToken(ctx context.Context, token string) (Share, err
 		&i.ID,
 		&i.UserID,
 		&i.NodeID,
+		&i.AlbumID,
 		&i.Token,
 		&i.PasswordHash,
 		&i.ExpiresAt,
@@ -99,13 +103,57 @@ func (q *Queries) GetShareByToken(ctx context.Context, token string) (Share, err
 	return i, err
 }
 
+const listAlbumShares = `-- name: ListAlbumShares :many
+SELECT id, user_id, node_id, album_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at FROM shares WHERE user_id = ? AND album_id = ? AND revoked_at IS NULL ORDER BY created_at DESC
+`
+
+type ListAlbumSharesParams struct {
+	UserID  string
+	AlbumID sql.NullString
+}
+
+func (q *Queries) ListAlbumShares(ctx context.Context, arg ListAlbumSharesParams) ([]Share, error) {
+	rows, err := q.db.QueryContext(ctx, listAlbumShares, arg.UserID, arg.AlbumID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []Share{}
+	for rows.Next() {
+		var i Share
+		if err := rows.Scan(
+			&i.ID,
+			&i.UserID,
+			&i.NodeID,
+			&i.AlbumID,
+			&i.Token,
+			&i.PasswordHash,
+			&i.ExpiresAt,
+			&i.CreatedAt,
+			&i.RevokedAt,
+			&i.Downloads,
+			&i.LastAccessedAt,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const listNodeShares = `-- name: ListNodeShares :many
-SELECT id, user_id, node_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at FROM shares WHERE user_id = ? AND node_id = ? AND revoked_at IS NULL ORDER BY created_at DESC
+SELECT id, user_id, node_id, album_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at FROM shares WHERE user_id = ? AND node_id = ? AND revoked_at IS NULL ORDER BY created_at DESC
 `
 
 type ListNodeSharesParams struct {
 	UserID string
-	NodeID string
+	NodeID sql.NullString
 }
 
 func (q *Queries) ListNodeShares(ctx context.Context, arg ListNodeSharesParams) ([]Share, error) {
@@ -121,6 +169,7 @@ func (q *Queries) ListNodeShares(ctx context.Context, arg ListNodeSharesParams) 
 			&i.ID,
 			&i.UserID,
 			&i.NodeID,
+			&i.AlbumID,
 			&i.Token,
 			&i.PasswordHash,
 			&i.ExpiresAt,
@@ -143,7 +192,7 @@ func (q *Queries) ListNodeShares(ctx context.Context, arg ListNodeSharesParams) 
 }
 
 const listShares = `-- name: ListShares :many
-SELECT id, user_id, node_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at FROM shares WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC
+SELECT id, user_id, node_id, album_id, token, password_hash, expires_at, created_at, revoked_at, downloads, last_accessed_at FROM shares WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_at DESC
 `
 
 func (q *Queries) ListShares(ctx context.Context, userID string) ([]Share, error) {
@@ -159,6 +208,7 @@ func (q *Queries) ListShares(ctx context.Context, userID string) ([]Share, error
 			&i.ID,
 			&i.UserID,
 			&i.NodeID,
+			&i.AlbumID,
 			&i.Token,
 			&i.PasswordHash,
 			&i.ExpiresAt,

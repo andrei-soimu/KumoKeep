@@ -6,12 +6,17 @@
 ALTER TABLE album_items ADD COLUMN position INTEGER NOT NULL DEFAULT 0;
 ALTER TABLE albums ADD COLUMN sort TEXT NOT NULL DEFAULT 'added' CHECK (sort IN ('added', 'taken'));
 
--- Photos already in albums: by when they were added, then by date taken.
-UPDATE album_items SET position = r.n
-FROM (SELECT i.album_id, i.node_id,
-             row_number() OVER (PARTITION BY i.album_id ORDER BY i.added_at, COALESCE(p.taken_ms, 0), i.node_id) AS n
-      FROM album_items i LEFT JOIN photos p ON p.node_id = i.node_id) r
-WHERE album_items.album_id = r.album_id AND album_items.node_id = r.node_id;
+-- Photos already in albums: by when they were added, then by date taken
+-- (a rank counted with a subquery, which sqlc can parse).
+UPDATE album_items SET position = (
+    SELECT count(*) FROM album_items j
+    WHERE j.album_id = album_items.album_id AND (
+        j.added_at < album_items.added_at OR (j.added_at = album_items.added_at AND (
+            (SELECT COALESCE(max(taken_ms), 0) FROM photos WHERE node_id = j.node_id) <
+            (SELECT COALESCE(max(taken_ms), 0) FROM photos WHERE node_id = album_items.node_id)
+            OR ((SELECT COALESCE(max(taken_ms), 0) FROM photos WHERE node_id = j.node_id) =
+                (SELECT COALESCE(max(taken_ms), 0) FROM photos WHERE node_id = album_items.node_id)
+                AND j.node_id <= album_items.node_id)))));
 
 CREATE INDEX album_items_position ON album_items (album_id, position);
 

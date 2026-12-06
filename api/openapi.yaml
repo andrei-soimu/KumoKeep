@@ -801,6 +801,43 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
 
+  /albums/{id}/shares:
+    parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
+    get:
+      operationId: listAlbumShares
+      summary: Share links to an album
+      tags: [shares]
+      responses:
+        "200": { $ref: "#/components/responses/Shares" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: createAlbumShare
+      summary: Create a share link to an album
+      description: |
+        Visitors see the album as it is when they open it: photos added later
+        are in it, removed ones are not. They can view the photos and
+        download some or all of them, without where they were taken or the
+        camera. Password and expiry as for files. Deleted with the album.
+      tags: [shares]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                password: { type: string, minLength: 6 }
+                expires_at: { type: string, format: date-time }
+      responses:
+        "201":
+          description: Created
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Share" }
+        "400": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
   /shares:
     get:
       operationId: listShares
@@ -843,7 +880,18 @@ paths:
                 properties:
                   password_required: { type: boolean }
                   expires_at: { type: [string, "null"], format: date-time }
-                  item: { $ref: "#/components/schemas/PublicNode" }
+                  item:
+                    oneOf:
+                      - { $ref: "#/components/schemas/PublicNode" }
+                      - type: object
+                        description: An album link.
+                        required: [name, kind, path, count, sort]
+                        properties:
+                          name: { type: string }
+                          kind: { type: string, enum: [album] }
+                          path: { type: string, enum: ["/"] }
+                          count: { type: integer }
+                          sort: { type: string, enum: [added, taken] }
         "404": { $ref: "#/components/responses/Error" }
         "410": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
@@ -921,6 +969,115 @@ paths:
           description: File content
           content: { application/octet-stream: { schema: { type: string, format: binary } } }
         "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}/zip:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      operationId: publicShareZip
+      summary: Download everything in a shared album or folder as a zip
+      description: |
+        Streamed; photos and videos stored, other files deflated. Where
+        photos were taken is left out; names that clash get " (2)". Counts as
+        one download.
+      tags: [public]
+      security: []
+      parameters:
+        - { name: path, in: query, schema: { type: string, default: "/" }, description: "A folder link: the folder to zip, relative to the shared folder." }
+        - { name: access, in: query, schema: { type: string }, description: Access token from unlock. }
+        - { $ref: "#/components/parameters/ShareAccess" }
+      responses:
+        "200":
+          description: Zip
+          content: { application/zip: { schema: { type: string, format: binary } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+    post:
+      operationId: publicAlbumZipSelection
+      summary: Download some of a shared album's photos as a zip
+      description: A form post, so the browser saves the stream. Photos not in the album are skipped.
+      tags: [public]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              required: [ids]
+              properties:
+                ids: { type: array, items: { type: string }, maxItems: 5000 }
+                access: { type: string, description: Access token from unlock. }
+      responses:
+        "200":
+          description: Zip
+          content: { application/zip: { schema: { type: string, format: binary } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}/photos:
+    parameters: [{ $ref: "#/components/parameters/ShareToken" }]
+    get:
+      operationId: publicAlbumPhotos
+      summary: A shared album's photos, in the album's order
+      tags: [public]
+      security: []
+      parameters:
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: limit, in: query, schema: { type: integer, default: 100, maximum: 500 } }
+        - { $ref: "#/components/parameters/ShareAccess" }
+      responses:
+        "200":
+          description: A page
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [photos, next]
+                properties:
+                  photos: { type: array, items: { $ref: "#/components/schemas/PublicPhoto" } }
+                  next: { type: [string, "null"] }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}/photos/{id}/thumbnail:
+    parameters:
+      - { $ref: "#/components/parameters/ShareToken" }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: publicAlbumThumbnail
+      summary: A thumbnail of a photo in a shared album
+      tags: [public]
+      security: []
+      parameters:
+        - { name: size, in: query, schema: { type: string, enum: [s, l], default: s } }
+        - { name: access, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/ShareAccess" }
+      responses:
+        "200":
+          description: JPEG or WebP
+          content: { image/webp: { schema: { type: string, format: binary } }, image/jpeg: { schema: { type: string, format: binary } } }
+        "404": { $ref: "#/components/responses/Error" }
+
+  /public/shares/{token}/photos/{id}/content:
+    parameters:
+      - { $ref: "#/components/parameters/ShareToken" }
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      operationId: publicAlbumContent
+      summary: A photo or video in a shared album
+      description: Inline (to view or play), or an attachment with download=1, which is counted. Supports Range; where it was taken is left out.
+      tags: [public]
+      security: []
+      parameters:
+        - { name: download, in: query, schema: { type: string, enum: ["1"] } }
+        - { name: access, in: query, schema: { type: string } }
+        - { $ref: "#/components/parameters/ShareAccess" }
+      responses:
+        "200":
+          description: Content
+          content: { application/octet-stream: { schema: { type: string, format: binary } } }
         "404": { $ref: "#/components/responses/Error" }
 
   /files:
@@ -2411,14 +2568,15 @@ components:
 
     Share:
       type: object
-      required: [id, node_id, url, name, kind, path, has_password, expires_at, created_at, downloads, last_accessed_at, available]
+      required: [id, node_id, album_id, url, name, kind, path, has_password, expires_at, created_at, downloads, last_accessed_at, available]
       properties:
         id: { type: string, format: uuid }
-        node_id: { type: string, format: uuid }
+        node_id: { type: [string, "null"], format: uuid, description: A file or folder link. }
+        album_id: { type: [string, "null"], format: uuid, description: An album link. }
         url: { type: string, format: uri, example: "https://cloud.example.com/s/cu_qyAZlna0Wt4DMApJkEY_Z" }
         name: { type: string }
-        kind: { type: string, enum: [file, dir] }
-        path: { type: string }
+        kind: { type: string, enum: [file, dir, album] }
+        path: { type: string, description: Empty for an album. }
         has_password: { type: boolean }
         expires_at: { type: [string, "null"], format: date-time }
         created_at: { type: string, format: date-time }
@@ -2436,6 +2594,23 @@ components:
         size: { type: integer, format: int64 }
         mime: { type: string }
         mtime_ms: { type: integer, format: int64 }
+
+    PublicPhoto:
+      type: object
+      description: A photo as a visitor sees it, without its path, place or camera.
+      required: [id, name, kind, mime, size, taken_at, width, height, state, thumb_version]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string }
+        kind: { type: string, enum: [image, video] }
+        mime: { type: string }
+        size: { type: integer, format: int64 }
+        taken_at: { type: string }
+        width: { type: integer }
+        height: { type: integer }
+        duration_ms: { type: integer }
+        state: { type: string, enum: [pending, ready, failed] }
+        thumb_version: { type: integer }
 
     AppPassword:
       type: object

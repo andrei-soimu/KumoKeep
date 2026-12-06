@@ -171,6 +171,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("DELETE /api/v1/albums/{id}", s.requireScope(auth.ScopeFiles, s.handleDeleteAlbum))
 	api.Handle("POST /api/v1/albums/{id}/photos", s.requireScope(auth.ScopeFiles, s.albumItems(true)))
 	api.Handle("POST /api/v1/albums/{id}/photos/remove", s.requireScope(auth.ScopeFiles, s.albumItems(false)))
+	api.Handle("POST /api/v1/albums/{id}/shares", s.requireScope(auth.ScopeFiles, s.handleCreateAlbumShare))
+	api.Handle("GET /api/v1/albums/{id}/shares", s.requireScope(auth.ScopeFiles, s.handleListAlbumShares))
 
 	// Share links: owners
 	api.Handle("POST /api/v1/files/{id}/shares", s.requireScope(auth.ScopeFiles, s.handleCreateShare))
@@ -182,6 +184,11 @@ func (s *Server) Handler() http.Handler {
 	api.HandleFunc("POST /api/v1/public/shares/{token}/unlock", s.handleUnlockShare)
 	api.HandleFunc("GET /api/v1/public/shares/{token}/children", s.handlePublicShareChildren)
 	api.HandleFunc("GET /api/v1/public/shares/{token}/content", s.handlePublicShareContent)
+	api.HandleFunc("GET /api/v1/public/shares/{token}/zip", s.handlePublicShareZip)
+	api.HandleFunc("POST /api/v1/public/shares/{token}/zip", s.handlePublicShareZip)
+	api.HandleFunc("GET /api/v1/public/shares/{token}/photos", s.handlePublicAlbumPhotos)
+	api.HandleFunc("GET /api/v1/public/shares/{token}/photos/{id}/thumbnail", s.handlePublicAlbumThumbnail)
+	api.HandleFunc("GET /api/v1/public/shares/{token}/photos/{id}/content", s.handlePublicAlbumContent)
 
 	// Sync
 	api.Handle("GET /api/v1/sync/snapshot", s.requireScope(auth.ScopeFiles, s.handleSnapshot))

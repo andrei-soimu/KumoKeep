@@ -403,8 +403,10 @@ into translated messages:
   - Size and quota are checked before a PUT starts (413 / 507).
   - GET responses are attachments with a sandboxing CSP, like API downloads.
   - Locks are kept in memory, per user.
-- **Share links** (`/s/<token>`): read-only public links to a file or
-  folder, created from the Files page and listed under Shared links.
+- **Share links** (`/s/<token>`): read-only public links to a file,
+  folder or photo album, created from the Files page or an album and listed
+  under Shared links. A link points to a node or an album (`shares.node_id`
+  or `shares.album_id`, exactly one).
   - 144-bit random token. It is stored (not only hashed) so the owner can
     copy the link again; it grants read access to content the database
     already holds, and can be revoked at any time.
@@ -416,6 +418,18 @@ into translated messages:
     validated name at a time, so nothing outside it is reachable.
   - A link follows its item through renames and moves, pauses while it is in
     the trash, and is deleted with it.
+  - An **album link** shows the album as it is when opened, in its order:
+    photos added later are in it, removed ones aren't. Visitors get a
+    gallery like the Photos page (grid, viewer, infinite scroll), with no
+    path, place or camera in what they're sent. Every thumbnail and file is
+    asked for by photo ID and checked to be in the album. The file
+    endpoints (`children`, `content?path=`) don't apply to album links.
+  - **Zip downloads**: "Download all" for a folder (or subfolder) or album,
+    and the selected photos of an album (a form post, so the browser saves
+    the stream). Streamed with no temporary copy; photos, videos and other
+    compressed types stored, the rest deflated; names that clash get
+    " (2)"; each file goes through the location stripping below. Counted as
+    one download.
   - Downloads are sandboxed attachments, counted for the owner. Public
     responses carry `X-Robots-Tag: noindex`, tokens are masked in logs, and
     repeated misses from one IP are throttled.
@@ -568,7 +582,9 @@ into translated messages:
 - The mobile app backs up the phone's photos into `Photos/<year>/<month>/`
   of the date taken, deduplicated by content hash (see
   [Photo backup](#photo-backup)).
-- Shared links leave out where photos and videos were taken (see
+- Albums can be shared by link, with the same password and expiry options
+  as files; visitors view the photos and download some or all as a zip.
+  Shared links leave out where photos and videos were taken (see
   [Files](#files)).
 
 ### Password manager
@@ -1386,6 +1402,8 @@ Environment variables (a config file may be added later):
      mobile app).
    - *Done:* shared links leave out where photos and videos were taken
      (EXIF and XMP location in images, location boxes in videos).
+   - *Done:* album links (password, expiry) with a public gallery; zip
+     downloads of albums, selected photos and shared folders.
 6. **Vault:**
    - *Done:* steps 1 and 2 of the order above: registration gated by the
      web app, prelogin, password and refresh sign-in, sync, items and

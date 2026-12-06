@@ -1,5 +1,7 @@
 <script lang="ts">
 	// One photo or video at a time, full screen, with details and actions.
+	// With shared, a visitor of an album link: its own URLs, and only the
+	// date, size and download.
 	import Icon from './Icon.svelte';
 	import { api, type Album, type Photo } from './api';
 	import { formatBytes, getLocale, photoDate } from './i18n';
@@ -8,25 +10,33 @@
 	let {
 		photos,
 		index,
-		albums,
+		albums = [],
 		album,
 		onindex,
 		onclose,
 		onaddto,
 		ondelete,
-		oncover
+		oncover,
+		shared
 	}: {
 		photos: Photo[];
 		index: number;
-		albums: Album[];
+		albums?: Album[];
 		/** The album being viewed, if any. */
 		album?: Album | null;
 		onindex: (i: number) => void;
 		onclose: () => void;
-		onaddto: (albumId: string, ids: string[]) => void;
-		ondelete: (ids: string[]) => void;
+		onaddto?: (albumId: string, ids: string[]) => void;
+		ondelete?: (ids: string[]) => void;
 		oncover?: (id: string) => void;
+		shared?: {
+			thumbnailUrl: (p: Photo, size: 's' | 'l') => string;
+			contentUrl: (p: Photo) => string;
+			downloadUrl: (p: Photo) => string;
+		};
 	} = $props();
+	const thumbnailUrl = (p: Photo, size: 's' | 'l') =>
+		shared ? shared.thumbnailUrl(p, size) : api.photos.thumbnailUrl(p, size);
 
 	const photo = $derived(photos[index]);
 	let details = $state<Photo | null>(null);
@@ -36,7 +46,7 @@
 	$effect(() => {
 		const id = photo?.id;
 		details = null;
-		if (id) api.photos.get(id).then((p) => (details = p)).catch(() => {});
+		if (id && !shared) api.photos.get(id).then((p) => (details = p)).catch(() => {});
 	});
 	$effect(() => {
 		dialog?.focus();
@@ -60,9 +70,10 @@
 			? [photo.width ? `${photo.width} × ${photo.height}` : '', formatBytes(photo.size)].filter(Boolean).join(' · ')
 			: ''
 	);
-	const contentUrl = $derived(photo ? api.files.contentUrl(photo.id) : '');
+	const contentUrl = $derived(photo ? (shared ? shared.contentUrl(photo) : api.files.contentUrl(photo.id)) : '');
+	const downloadUrl = $derived(photo && shared ? shared.downloadUrl(photo) : contentUrl);
 	const folderHref = $derived(
-		photo ? '/files/Photos/' + photo.path.split('/').slice(0, -1).map(encodeURIComponent).join('/') : ''
+		photo && !shared ? '/files/Photos/' + photo.path.split('/').slice(0, -1).map(encodeURIComponent).join('/') : ''
 	);
 	// Browsers show these themselves when no preview could be made.
 	const shownOriginal = $derived(
@@ -88,7 +99,7 @@
 					<Icon name="close" />
 				</button>
 				<span class="name">{photo.name}</span>
-				<a class="icon-btn" href={contentUrl} download={photo.name} aria-label={m.photos_download()} title={m.photos_download()}>
+				<a class="icon-btn" href={downloadUrl} download={photo.name} aria-label={m.photos_download()} title={m.photos_download()}>
 					<Icon name="download" />
 				</a>
 				<button
@@ -100,21 +111,23 @@
 					title={m.photos_info()}
 					onclick={() => (showInfo = !showInfo)}><Icon name="info" /></button
 				>
-				<button type="button" class="icon-btn danger" aria-label={m.photos_delete()} title={m.photos_delete()} onclick={() => ondelete([photo.id])}>
-					<Icon name="trash" />
-				</button>
+				{#if ondelete}
+					<button type="button" class="icon-btn danger" aria-label={m.photos_delete()} title={m.photos_delete()} onclick={() => ondelete([photo.id])}>
+						<Icon name="trash" />
+					</button>
+				{/if}
 			</header>
 			<div class="media">
 				{#if photo.kind === 'video'}
 					<!-- svelte-ignore a11y_media_has_caption -->
 					<video
 						src={contentUrl}
-						poster={photo.thumb_version ? api.photos.thumbnailUrl(photo, 'l') : undefined}
+						poster={photo.thumb_version ? thumbnailUrl(photo, 'l') : undefined}
 						controls
 						preload="metadata"
 					></video>
 				{:else if photo.thumb_version}
-					<img src={api.photos.thumbnailUrl(photo, 'l')} alt={photo.name} />
+					<img src={thumbnailUrl(photo, 'l')} alt={photo.name} />
 				{:else if shownOriginal}
 					<img src={contentUrl} alt={photo.name} />
 				{:else}
@@ -155,14 +168,16 @@
 							>
 						</dd>
 					{/if}
-					<dt>{m.photos_file()}</dt>
-					<dd class="path"><a href={folderHref}>Photos/{photo.path}</a></dd>
+					{#if !shared}
+						<dt>{m.photos_file()}</dt>
+						<dd class="path"><a href={folderHref}>Photos/{photo.path}</a></dd>
+					{/if}
 					{#if details?.albums?.length}
 						<dt>{m.photos_in_albums()}</dt>
 						<dd>{albums.filter((a) => details?.albums?.includes(a.id)).map((a) => a.name).join(', ')}</dd>
 					{/if}
 				</dl>
-				{#if albums.length}
+				{#if albums.length && onaddto}
 					<label class="field">
 						<span class="field-label">{m.photos_add_to_album()}</span>
 						<select
@@ -172,7 +187,7 @@
 								const id = e.currentTarget.value;
 								e.currentTarget.value = '';
 								if (id) {
-									onaddto(id, [photo.id]);
+									onaddto?.(id, [photo.id]);
 									if (details) details = { ...details, albums: [...(details.albums ?? []), id] };
 								}
 							}}

@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"context"
 	"encoding/hex"
 	"errors"
 	"io"
@@ -13,16 +14,17 @@ import (
 	"github.com/andrei-soimu/KumoKeep/server/internal/geostrip"
 )
 
-// Share links. Owners manage them under /api/v1/files/{id}/shares and
-// /api/v1/shares; visitors use /api/v1/public/shares/{token} (no login) and
+// Share links. Owners manage them under /api/v1/files/{id}/shares,
+// /api/v1/albums/{id}/shares and /api/v1/shares; visitors use /api/v1/public/shares/{token} (no login) and
 // the web page /s/{token}.
 
 type shareDTO struct {
 	ID             string     `json:"id"`
-	NodeID         string     `json:"node_id"`
+	NodeID         *string    `json:"node_id"`  // a file or folder link
+	AlbumID        *string    `json:"album_id"` // an album link
 	URL            string     `json:"url"`
 	Name           string     `json:"name"`
-	Kind           string     `json:"kind"`
+	Kind           string     `json:"kind"` // file, dir or album
 	Path           string     `json:"path"`
 	HasPassword    bool       `json:"has_password"`
 	ExpiresAt      *time.Time `json:"expires_at"`
@@ -45,30 +47,64 @@ func (s *Server) shareURL(token string) string {
 	return s.cfg.BaseURL.JoinPath("s", token).String()
 }
 
-func (s *Server) toShareDTO(sh files.Share) shareDTO {
-	return shareDTO{
-		ID: sh.ID, NodeID: sh.NodeID, URL: s.shareURL(sh.Token), Name: sh.Node.Name, Kind: sh.Node.Kind,
+// toShareDTO describes a link; albums maps album IDs to names.
+func (s *Server) toShareDTO(sh files.Share, albums map[string]string) shareDTO {
+	d := shareDTO{
+		ID: sh.ID, URL: s.shareURL(sh.Token), Name: sh.Node.Name, Kind: sh.Node.Kind,
 		Path: sh.Node.Path, HasPassword: sh.PasswordHash.Valid,
 		ExpiresAt: unixPtr(sh.ExpiresAt.Int64, sh.ExpiresAt.Valid), CreatedAt: time.Unix(sh.CreatedAt, 0).UTC(),
 		Downloads: sh.Downloads, LastAccessedAt: unixPtr(sh.LastAccessedAt.Int64, sh.LastAccessedAt.Valid),
 		Available: sh.Live && !sh.Expired(time.Now()),
 	}
+	if sh.AlbumID.Valid {
+		id := sh.AlbumID.String
+		d.AlbumID, d.Kind, d.Name = &id, "album", albums[id]
+	} else {
+		id := sh.NodeID.String
+		d.NodeID = &id
+	}
+	return d
 }
 
-func (s *Server) writeShares(w http.ResponseWriter, shares []files.Share) {
+// albumNames maps the user's album IDs to names, if any link is to an album.
+func (s *Server) albumNames(ctx context.Context, userID string, shares []files.Share) (map[string]string, error) {
+	names := map[string]string{}
+	for _, sh := range shares {
+		if sh.AlbumID.Valid {
+			list, err := s.photos.Albums(ctx, userID)
+			if err != nil {
+				return nil, err
+			}
+			for _, a := range list {
+				names[a.ID] = a.Name
+			}
+			break
+		}
+	}
+	return names, nil
+}
+
+func (s *Server) writeShares(w http.ResponseWriter, r *http.Request, shares []files.Share) {
+	names, err := s.albumNames(r.Context(), currentUser(r), shares)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	out := make([]shareDTO, len(shares))
 	for i, sh := range shares {
-		out[i] = s.toShareDTO(sh)
+		out[i] = s.toShareDTO(sh, names)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"shares": out})
 }
 
+type createShareRequest struct {
+	Password  string     `json:"password"`
+	ExpiresAt *time.Time `json:"expires_at"`
+}
+
 // POST /api/v1/files/{id}/shares {"password"?: "...", "expires_at"?: RFC 3339}
 func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Password  string     `json:"password"`
-		ExpiresAt *time.Time `json:"expires_at"`
-	}
+	var req createShareRequest
 	if !decodeJSON(w, r, &req) {
 		return
 	}
@@ -78,8 +114,30 @@ func (s *Server) handleCreateShare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.auth.Audit(r.Context(), currentUser(r), "share.created", s.clientMeta(r),
-		map[string]any{"share": sh.ID, "node": sh.NodeID, "password": req.Password != "", "expires": req.ExpiresAt != nil})
-	writeJSON(w, http.StatusCreated, s.toShareDTO(sh))
+		map[string]any{"share": sh.ID, "node": sh.NodeID.String, "password": req.Password != "", "expires": req.ExpiresAt != nil})
+	writeJSON(w, http.StatusCreated, s.toShareDTO(sh, nil))
+}
+
+// POST /api/v1/albums/{id}/shares: a link to an album, which shows it as it
+// is when opened (photos added later are in it, removed ones aren't).
+func (s *Server) handleCreateAlbumShare(w http.ResponseWriter, r *http.Request) {
+	var req createShareRequest
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	a, err := s.photos.Album(r.Context(), currentUser(r), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	sh, err := s.files.CreateAlbumShare(r.Context(), currentUser(r), a.ID, req.Password, req.ExpiresAt)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.auth.Audit(r.Context(), currentUser(r), "share.created", s.clientMeta(r),
+		map[string]any{"share": sh.ID, "album": a.ID, "password": req.Password != "", "expires": req.ExpiresAt != nil})
+	writeJSON(w, http.StatusCreated, s.toShareDTO(sh, map[string]string{a.ID: a.Name}))
 }
 
 func (s *Server) handleListNodeShares(w http.ResponseWriter, r *http.Request) {
@@ -88,7 +146,21 @@ func (s *Server) handleListNodeShares(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.writeShares(w, shares)
+	s.writeShares(w, r, shares)
+}
+
+func (s *Server) handleListAlbumShares(w http.ResponseWriter, r *http.Request) {
+	a, err := s.photos.Album(r.Context(), currentUser(r), r.PathValue("id"))
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	shares, err := s.files.ListAlbumShares(r.Context(), currentUser(r), a.ID)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	s.writeShares(w, r, shares)
 }
 
 func (s *Server) handleListShares(w http.ResponseWriter, r *http.Request) {
@@ -97,7 +169,7 @@ func (s *Server) handleListShares(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
-	s.writeShares(w, shares)
+	s.writeShares(w, r, shares)
 }
 
 func (s *Server) handleRevokeShare(w http.ResponseWriter, r *http.Request) {
@@ -128,7 +200,13 @@ func shareAccessToken(r *http.Request) string {
 	if t := r.Header.Get("Kumokeep-Share-Access"); t != "" {
 		return t
 	}
-	return r.URL.Query().Get("access")
+	if t := r.URL.Query().Get("access"); t != "" {
+		return t
+	}
+	if r.Method == http.MethodPost && r.PostForm != nil { // a form download
+		return r.PostForm.Get("access")
+	}
+	return ""
 }
 
 // openShare looks up the link and applies the per-IP miss limit, so random
@@ -173,9 +251,18 @@ func (s *Server) handlePublicShare(w http.ResponseWriter, r *http.Request) {
 	}
 	resp := map[string]any{"password_required": ps.NeedsPassword(), "expires_at": unixPtr(ps.ExpiresAt.Int64, ps.ExpiresAt.Valid)}
 	if s.files.CheckShareAccess(ps, shareAccessToken(r)) == nil {
-		root := ps.Root
-		root.Path = "/"
-		resp["item"] = toPublicNode(root)
+		if ps.Album() != "" {
+			a, err := s.photos.Album(r.Context(), ps.UserID, ps.Album())
+			if err != nil {
+				s.fail(w, r, err)
+				return
+			}
+			resp["item"] = map[string]any{"name": a.Name, "kind": "album", "path": "/", "count": a.Count, "sort": a.Sort}
+		} else {
+			root := ps.Root
+			root.Path = "/"
+			resp["item"] = toPublicNode(root)
+		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

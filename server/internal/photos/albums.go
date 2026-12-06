@@ -276,3 +276,15 @@ func imageSize(f *os.File) (int, int) {
 	}
 	return cfg.Width, cfg.Height
 }
+
+// AlbumPhoto returns a photo if it's in the album (an album link serves
+// only those).
+func (s *Service) AlbumPhoto(ctx context.Context, userID, albumID, photoID string) (Photo, error) {
+	p, err := scanPhoto(s.db.QueryRowContext(ctx, `SELECT `+photoColumns+` FROM photos p
+		JOIN album_items a ON a.node_id = p.node_id AND a.album_id = ?
+		WHERE p.node_id = ? AND p.user_id = ?`, albumID, photoID, userID))
+	if errors.Is(err, sql.ErrNoRows) {
+		return Photo{}, ErrNotAPhoto
+	}
+	return p, err
+}

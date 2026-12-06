@@ -1,6 +1,6 @@
 -- name: CreateShare :one
-INSERT INTO shares (id, user_id, node_id, token, password_hash, expires_at, created_at)
-VALUES (?, ?, ?, ?, ?, ?, ?)
+INSERT INTO shares (id, user_id, node_id, album_id, token, password_hash, expires_at, created_at)
+VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 RETURNING *;
 
 -- name: CountShares :one
@@ -11,6 +11,9 @@ SELECT * FROM shares WHERE user_id = ? AND revoked_at IS NULL ORDER BY created_a
 
 -- name: ListNodeShares :many
 SELECT * FROM shares WHERE user_id = ? AND node_id = ? AND revoked_at IS NULL ORDER BY created_at DESC;
+
+-- name: ListAlbumShares :many
+SELECT * FROM shares WHERE user_id = ? AND album_id = ? AND revoked_at IS NULL ORDER BY created_at DESC;
 
 -- name: GetShareByToken :one
 SELECT * FROM shares WHERE token = ? AND revoked_at IS NULL;

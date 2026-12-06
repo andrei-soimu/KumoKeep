@@ -15,12 +15,14 @@ type Album struct {
 	CoverNodeID sql.NullString
 	CreatedAt   int64
 	UpdatedAt   int64
+	Sort        string
 }
 
 type AlbumItem struct {
-	AlbumID string
-	NodeID  string
-	AddedAt int64
+	AlbumID  string
+	NodeID   string
+	AddedAt  int64
+	Position int64
 }
 
 type AppPassword struct {
@@ -153,6 +155,12 @@ type NoteFolder struct {
 	Path   string
 }
 
+type NoteLink struct {
+	NodeID string
+	UserID string
+	Target string
+}
+
 type NoteTag struct {
 	NodeID string
 	UserID string
@@ -227,7 +235,8 @@ type Session struct {
 type Share struct {
 	ID             string
 	UserID         string
-	NodeID         string
+	NodeID         sql.NullString
+	AlbumID        sql.NullString
 	Token          string
 	PasswordHash   sql.NullString
 	ExpiresAt      sql.NullInt64

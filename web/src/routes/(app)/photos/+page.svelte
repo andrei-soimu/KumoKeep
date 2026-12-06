@@ -7,6 +7,7 @@
 		Icon,
 		m,
 		onChange,
+		ShareDialog,
 		uploads,
 		type Album,
 		type AlbumSort,
@@ -18,6 +19,7 @@
 	// ?view=albums lists albums; ?album=<id> shows one; otherwise the timeline,
 	// with ?filter=no-album only the photos in no album.
 	const albumId = $derived(page.url.searchParams.get('album') ?? '');
+	let sharing = $state<Album | null>(null);
 	const noAlbum = $derived(!albumId && page.url.searchParams.get('filter') === 'no-album');
 	const view = $derived(albumId ? 'album' : page.url.searchParams.get('view') === 'albums' ? 'albums' : 'timeline');
 
@@ -314,6 +316,9 @@
 					<option value="taken">{m.photos_sort_taken()}</option>
 				</select>
 			</label>
+			<button type="button" class="btn" onclick={() => (sharing = album)}>
+				<Icon name="link" size={16} />{m.share_action()}
+			</button>
 			<button type="button" class="btn" onclick={() => ((renameValue = album?.name ?? ''), (renaming = true))}>
 				<Icon name="edit" size={16} />{m.photos_rename_album()}
 			</button>
@@ -465,6 +470,7 @@
 	</div>
 {/if}
 
+<ShareDialog album={sharing} onclose={() => (sharing = null)} />
 <style>
 	.photos {
 		display: flex;
