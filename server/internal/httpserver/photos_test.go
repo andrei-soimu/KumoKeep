@@ -2,11 +2,16 @@ package httpserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -221,5 +226,62 @@ func TestPhotoVideo(t *testing.T) {
 	}
 	if r := e.do(t, "GET", "/api/v1/photos/"+id+"/thumbnail?size=l", "", nil); r.StatusCode != 200 {
 		t.Fatalf("poster: %d", r.StatusCode)
+	}
+}
+
+// The mobile app's backup: which photos the server has already, and the
+// folder for the month a photo was taken.
+func TestPhotoBackupHelpers(t *testing.T) {
+	e := newTestEnv(t)
+	e.loginAs(t, "alice")
+
+	r := e.do(t, "POST", "/api/v1/photos/upload-folder?month=2019-03", "", nil)
+	folder := decodeJSONBody[nodeDTO](t, r)
+	if r.StatusCode != 200 || folder.Path != "/Photos/2019/03" {
+		t.Fatalf("upload folder for March 2019: %d %+v", r.StatusCode, folder)
+	}
+	for _, bad := range []string{"2019-13", "March", "0000-01"} {
+		if r := e.do(t, "POST", "/api/v1/photos/upload-folder?month="+bad, "", nil); r.StatusCode != 400 {
+			t.Fatalf("month %q: %d", bad, r.StatusCode)
+		}
+	}
+
+	kept, trashed, missing := "a kept photo", "a trashed photo", "never uploaded"
+	uploadID(t, e.tusUpload(t, folder.ID, "kept.jpg", kept, 100))
+	trashedID := uploadID(t, e.tusUpload(t, folder.ID, "trashed.jpg", trashed, 100))
+	if r := e.do(t, "DELETE", "/api/v1/files/"+trashedID, "", nil); r.StatusCode != 204 {
+		t.Fatalf("trash: %d", r.StatusCode)
+	}
+	hash := func(s string) string { h := sha256.Sum256([]byte(s)); return hex.EncodeToString(h[:]) }
+	known := func(user string, hashes ...string) []string {
+		t.Helper()
+		b, _ := json.Marshal(map[string]any{"sha256": hashes})
+		r := e.do(t, "POST", "/api/v1/photos/known", string(b), nil)
+		if r.StatusCode != 200 {
+			t.Fatalf("known: %d %+v", r.StatusCode, decodeError(t, r))
+		}
+		out := decodeJSONBody[struct{ Known []string }](t, r).Known
+		sort.Strings(out)
+		return out
+	}
+	want := []string{hash(kept), hash(trashed)}
+	sort.Strings(want)
+	if got := known("alice", hash(kept), hash(trashed), hash(missing)); !slices.Equal(got, want) {
+		t.Fatalf("known: %v, want %v", got, want)
+	}
+	if got := known("alice"); len(got) != 0 {
+		t.Fatalf("no hashes: %v", got)
+	}
+	for _, body := range []string{`{"sha256":["zz"]}`, `{"sha256":["abcd"]}`,
+		`{"sha256":[` + strings.TrimSuffix(strings.Repeat(`"`+hash(kept)+`",`, 501), ",") + `]}`} {
+		if r := e.do(t, "POST", "/api/v1/photos/known", body, nil); r.StatusCode != 400 {
+			t.Fatalf("%.40s: %d", body, r.StatusCode)
+		}
+	}
+
+	// Someone else's files aren't known to alice.
+	e.loginAs(t, "bob")
+	if got := known("bob", hash(kept)); len(got) != 0 {
+		t.Fatalf("bob knows alice's photo: %v", got)
 	}
 }

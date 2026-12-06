@@ -162,5 +162,95 @@
   },
   "signOut": "Sign out",
   "signOutConfirm": "Sign out of KumoKeep on this phone?",
-  "signOutBody": "Uploads in progress will stop. This phone will be removed from your Devices page."
+  "signOutBody": "Uploads in progress will stop. This phone will be removed from your Devices page.",
+  "photosTitle": "Photos",
+  "noPhotos": "No photos yet",
+  "noPhotosBody": "Photos you upload, or back up from this phone, show up here.",
+  "processingPhotos": "{count, plural, =1{Reading 1 new photo…} other{Reading {count} new photos…}}",
+  "@processingPhotos": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "openOriginal": "Open original",
+  "detailsTitle": "Details",
+  "backupTitle": "Photo backup",
+  "backupPromptTitle": "Back up this phone's photos",
+  "backupPromptBody": "Photos you take are uploaded to KumoKeep by themselves.",
+  "turnOnButton": "Turn on",
+  "backupSwitch": "Back up photos",
+  "backupWhere": "Into Photos/year/month in your files, by the date taken",
+  "wifiOnly": "Only on Wi-Fi",
+  "includeVideos": "Include videos",
+  "backupNow": "Back up now",
+  "backupWhichTitle": "Back up the photos already on this phone?",
+  "backupWhichBody": "Or only the ones you take from now on. Photos already in your KumoKeep files are never uploaded twice.",
+  "backupAll": "All photos",
+  "backupNewOnly": "Only new ones",
+  "backupNoPermission": "KumoKeep can't see your photos. Allow access to photos and videos in the system settings.",
+  "openSettings": "Open settings",
+  "backupWaitingWifi": "Waiting for Wi-Fi.",
+  "backupOffline": "Couldn't reach the server; trying again later.",
+  "backupError": "The backup stopped: {error}",
+  "@backupError": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "backupPreparing": "Looking for new photos…",
+  "backupRunning": "Backing up {done} of {total}",
+  "@backupRunning": {
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "backupLast": "Last backup: {when}",
+  "@backupLast": {
+    "placeholders": {
+      "when": {
+        "type": "String"
+      }
+    }
+  },
+  "backupUpToDate": "Everything is backed up.",
+  "backupCounts": "Uploaded {uploaded}, already there {skipped}",
+  "@backupCounts": {
+    "placeholders": {
+      "uploaded": {
+        "type": "int"
+      },
+      "skipped": {
+        "type": "int"
+      }
+    }
+  },
+  "backupFailed": "{count, plural, =1{1 photo couldn't be read} other{{count} photos couldn't be read}}",
+  "@backupFailed": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "backupRemaining": "{count} still to back up",
+  "@backupRemaining": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "backupNever": "Not backed up yet.",
+  "backupBackgroundAndroid": "Backs up while the app is open, and in the background about every half hour when the battery isn't low.",
+  "backupBackgroundIos": "Backs up while the app is open.",
+  "backupKnownNote": "A photo already in your files, even in the trash, isn't uploaded again: delete one there and it stays deleted."
 }

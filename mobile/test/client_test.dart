@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:kumokeep/api/client.dart';
 import 'package:kumokeep/auth/session.dart';
+import 'package:kumokeep/photos/backup.dart';
 import 'package:kumokeep/ui/format.dart';
 
 http.Response json(int status, Object body) =>
@@ -127,5 +128,48 @@ void main() {
     final client = ApiClient(Uri.parse('https://kk.test'), userAgent: 'test',
         client: MockClient((req) async => throw http.ClientException('connection refused')));
     await expectLater(client.checkServer(), throwsA(isA<ApiException>().having((e) => e.isNetwork, 'network', true)));
+  });
+
+  test('a refresh uses tokens another isolate refreshed meanwhile', () async {
+    var refreshes = 0;
+    final client = ApiClient(Uri.parse('https://kk.test'), userAgent: 'test',
+        client: MockClient((req) async {
+      if (req.url.path == '/api/v1/devices/token') {
+        refreshes++;
+        return json(200, tokenBody('new'));
+      }
+      return json(req.headers['authorization'] == 'Bearer kka_bg' ? 200 : 401, {'error': 'unauthenticated'});
+    }));
+    Tokens? stored = Tokens('kka_bg', 'kkr_bg', DateTime.now().add(const Duration(minutes: 15)));
+    var locked = 0;
+    client
+      ..tokens = Tokens('kka_old', 'kkr_old', DateTime.now().add(const Duration(minutes: 15)))
+      ..storedTokens = (() async => stored)
+      ..refreshLock = ((f) async {
+        locked++;
+        return f();
+      });
+    await client.getJson('/me');
+    // The stored pair is newer: spending kkr_old would revoke the device.
+    expect(refreshes, 0);
+    expect(locked, 1);
+    expect(client.tokens!.refresh, 'kkr_bg');
+
+    // Signed out elsewhere: no refresh either.
+    var signedOut = false;
+    stored = null;
+    client
+      ..tokens = Tokens('kka_old', 'kkr_bg', DateTime.now().subtract(const Duration(minutes: 1)))
+      ..onSignedOut = (() => signedOut = true);
+    await expectLater(client.getJson('/me'), throwsA(isA<ApiException>()));
+    expect(refreshes, 0);
+    expect(signedOut, isTrue);
+  });
+
+  test('numbered names for photos whose name is taken', () {
+    expect(BackupRun.numbered('IMG_1234.jpg', 1), 'IMG_1234.jpg');
+    expect(BackupRun.numbered('IMG_1234.jpg', 2), 'IMG_1234 (2).jpg');
+    expect(BackupRun.numbered('clip', 3), 'clip (3)');
+    expect(BackupRun.numbered('.hidden', 2), '.hidden (2)');
   });
 }

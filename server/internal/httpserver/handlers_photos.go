@@ -1,11 +1,14 @@
 package httpserver
 
 import (
+	"encoding/hex"
 	"net/http"
 	"path"
 	"strconv"
 	"time"
 
+	"github.com/andrei-soimu/KumoKeep/server/internal/apperr"
+	"github.com/andrei-soimu/KumoKeep/server/internal/files"
 	"github.com/andrei-soimu/KumoKeep/server/internal/photos"
 )
 
@@ -103,15 +106,58 @@ func (s *Server) handleThumbnail(w http.ResponseWriter, r *http.Request) {
 	http.ServeContent(w, r, "", time.Time{}, f)
 }
 
-// handleUploadFolder returns (creating it) the folder for photos uploaded
-// now: /Photos/<year>/<month>.
+// handleUploadFolder returns (creating it) the folder for photos:
+// /Photos/<year>/<month> of ?month=2026-11 (the mobile app's backup files
+// photos by the month they were taken), or of now.
 func (s *Server) handleUploadFolder(w http.ResponseWriter, r *http.Request) {
-	n, err := s.photos.UploadFolder(r.Context(), currentUser(r), time.Now())
+	t := time.Now()
+	if m := r.URL.Query().Get("month"); m != "" {
+		var err error
+		if t, err = time.Parse("2006-01", m); err != nil || t.Year() < 1900 || t.Year() > 9999 {
+			s.fail(w, r, &apperr.Error{Code: "bad_request", Field: "month", Msg: `month must be like "2026-11"`})
+			return
+		}
+	}
+	n, err := s.photos.UploadFolder(r.Context(), currentUser(r), t)
 	if err != nil {
 		s.fail(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, toNodeDTO(n))
+}
+
+// POST /api/v1/photos/known {"sha256": ["hex", ...]}: which of these
+// contents the user already has, anywhere in their files or the trash. The
+// mobile app's photo backup uploads only the others.
+func (s *Server) handleKnownPhotos(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		SHA256 []string `json:"sha256"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	if len(req.SHA256) > files.MaxKnownHashes {
+		s.fail(w, r, files.ErrTooManyHashes)
+		return
+	}
+	hashes := make([][]byte, len(req.SHA256))
+	for i, h := range req.SHA256 {
+		var err error
+		if hashes[i], err = hex.DecodeString(h); err != nil {
+			s.fail(w, r, &apperr.Error{Code: "bad_request", Field: "sha256", Msg: "hashes must be SHA-256, hex"})
+			return
+		}
+	}
+	known, err := s.files.KnownHashes(r.Context(), currentUser(r), hashes)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	out := make([]string, len(known))
+	for i, h := range known {
+		out[i] = hex.EncodeToString(h)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"known": out})
 }
 
 type albumDTO struct {

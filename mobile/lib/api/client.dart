@@ -62,6 +62,9 @@ class ApiClient {
 
   Tokens? tokens;
 
+  /// The HTTP client, for requests made with [authed].
+  http.Client get httpClient => _http;
+
   /// Saves rotated tokens; set by the session. Awaited before the new
   /// tokens are used, so a crash can't lose the only valid refresh token.
   Future<void> Function(Tokens)? onTokens;
@@ -69,6 +72,12 @@ class ApiClient {
   /// Called when the server no longer accepts the device (revoked, or the
   /// refresh token expired).
   void Function()? onSignedOut;
+
+  /// The tokens in storage, which another isolate may have refreshed.
+  Future<Tokens?> Function()? storedTokens;
+
+  /// Runs a refresh holding the lock shared with the other isolates.
+  Future<Tokens> Function(Future<Tokens> Function() refresh)? refreshLock;
 
   Future<Tokens>? _refreshing;
 
@@ -127,9 +136,9 @@ class ApiClient {
       _check(await authed((h) => _http.get(url(path, query), headers: {...h, 'Accept': 'application/json'})));
 
   Future<Map<String, dynamic>> sendJson(String method, String path, Object? body,
-      {Map<String, String> headers = const {}}) async {
+      {Map<String, String> headers = const {}, Map<String, String>? query}) async {
     final resp = await authed((h) {
-      final req = http.Request(method, url(path))
+      final req = http.Request(method, url(path, query))
         ..headers.addAll({..._jsonHeaders, ...h, ...headers});
       if (body != null) req.body = jsonEncode(body);
       return _http.send(req).then(http.Response.fromStream);
@@ -176,25 +185,45 @@ class ApiClient {
     if (!identical(tokens, old) && tokens != null) return Future.value(tokens);
     return _refreshing ??= () async {
       try {
-        final resp = await _send(() => _http.post(url('/devices/token'),
-            headers: _jsonHeaders,
-            body: jsonEncode({'grant_type': 'refresh_token', 'refresh_token': old.refresh})));
-        if (resp.statusCode == 400 || resp.statusCode == 401) {
-          final err = _error(resp);
-          if (err.code == 'invalid_grant') {
-            tokens = null;
-            onSignedOut?.call();
-          }
-          throw err;
-        }
-        final t = Tokens.fromJson(_check(resp));
-        await onTokens?.call(t);
-        tokens = t;
-        return t;
+        final lock = refreshLock;
+        return await (lock == null ? _refreshNow(old) : lock(() => _refreshNow(old)));
       } finally {
         _refreshing = null;
       }
     }();
+  }
+
+  Future<Tokens> _refreshNow(Tokens old) async {
+    final load = storedTokens;
+    if (load != null) {
+      final stored = await load();
+      if (stored == null) {
+        // Signed out in another isolate.
+        tokens = null;
+        onSignedOut?.call();
+        throw ApiException('unauthenticated', 'signed out', status: 401);
+      }
+      if (stored.refresh != old.refresh) {
+        // Another isolate refreshed meanwhile; its tokens are the valid ones.
+        tokens = stored;
+        return stored;
+      }
+    }
+    final resp = await _send(() => _http.post(url('/devices/token'),
+        headers: _jsonHeaders,
+        body: jsonEncode({'grant_type': 'refresh_token', 'refresh_token': old.refresh})));
+    if (resp.statusCode == 400 || resp.statusCode == 401) {
+      final err = _error(resp);
+      if (err.code == 'invalid_grant') {
+        tokens = null;
+        onSignedOut?.call();
+      }
+      throw err;
+    }
+    final t = Tokens.fromJson(_check(resp));
+    await onTokens?.call(t);
+    tokens = t;
+    return t;
   }
 
   // ---- Helpers ---------------------------------------------------------

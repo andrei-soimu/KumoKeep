@@ -19,9 +19,12 @@ import 'uploads_sheet.dart';
 /// The signed-in app: the root folder, with folders opened in a nested
 /// navigator so signing out drops them all.
 class FilesHome extends StatefulWidget {
-  const FilesHome({super.key, required this.session});
+  const FilesHome({super.key, required this.session, this.active = true});
 
   final Session session;
+
+  /// Whether the Files tab is showing, so Back goes up a folder.
+  final bool active;
 
   @override
   State<FilesHome> createState() => _FilesHomeState();
@@ -46,7 +49,7 @@ class _FilesHomeState extends State<FilesHome> {
         if (snap.hasError) {
           return Scaffold(
             appBar: AppBar(title: Text(l.filesTitle)),
-            body: _ErrorView(
+            body: ErrorView(
               text: errorText(l, snap.error!),
               onRetry: () => setState(() => _root = widget.session.files!.root()),
             ),
@@ -54,6 +57,7 @@ class _FilesHomeState extends State<FilesHome> {
         }
         if (!snap.hasData) return const Scaffold(body: Center(child: CircularProgressIndicator()));
         return NavigatorPopHandler(
+          enabled: widget.active,
           onPopWithResult: (_) => _nav.currentState?.maybePop(),
           child: Navigator(
             key: _nav,
@@ -146,25 +150,7 @@ class _FolderPageState extends State<FolderPage> {
       ));
       return;
     }
-    final l = AppLocalizations.of(context);
-    final cache = await getTemporaryDirectory();
-    // Keyed by version, so a changed file is downloaded again.
-    final dest = File('${cache.path}/downloads/${n.id}-${n.version}/${n.name}');
-    if (!dest.existsSync()) {
-      if (!mounted) return;
-      final ok = await showDialog<bool>(
-        context: context,
-        barrierDismissible: false,
-        builder: (_) => _DownloadDialog(files: _files, node: n, dest: dest),
-      );
-      if (ok != true) return;
-    }
-    final r = await OpenFilex.open(dest.path, type: n.mime.isEmpty ? null : n.mime);
-    if (r.type == ResultType.noAppToOpen) {
-      _snack(l.noAppToOpen);
-    } else if (r.type != ResultType.done) {
-      _snack(l.errUnexpected(r.message));
-    }
+    await openFile(context, _files, n);
   }
 
   Future<void> _newFolder() async {
@@ -300,7 +286,7 @@ class _FolderPageState extends State<FolderPage> {
   Widget _body(AppLocalizations l) {
     final items = _items;
     if (items == null) {
-      if (_error != null) return _ErrorView(text: errorText(l, _error!), onRetry: _load);
+      if (_error != null) return ErrorView(text: errorText(l, _error!), onRetry: _load);
       return const Center(child: CircularProgressIndicator());
     }
     return RefreshIndicator(
@@ -339,6 +325,34 @@ class _FolderPageState extends State<FolderPage> {
   }
 }
 
+/// Downloads a file into the cache, unless it's there already, and opens
+/// it in another app.
+Future<void> openFile(BuildContext context, FilesApi files, Node n) async {
+  final l = AppLocalizations.of(context);
+  final messenger = ScaffoldMessenger.of(context);
+  void snack(String text) => messenger
+    ..hideCurrentSnackBar()
+    ..showSnackBar(SnackBar(content: Text(text)));
+  final cache = await getTemporaryDirectory();
+  // Keyed by version, so a changed file is downloaded again.
+  final dest = File('${cache.path}/downloads/${n.id}-${n.version}/${n.name}');
+  if (!dest.existsSync()) {
+    if (!context.mounted) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _DownloadDialog(files: files, node: n, dest: dest),
+    );
+    if (ok != true) return;
+  }
+  final r = await OpenFilex.open(dest.path, type: n.mime.isEmpty ? null : n.mime);
+  if (r.type == ResultType.noAppToOpen) {
+    snack(l.noAppToOpen);
+  } else if (r.type != ResultType.done) {
+    snack(l.errUnexpected(r.message));
+  }
+}
+
 IconData iconFor(Node n) {
   if (n.isDir) return Icons.folder;
   final m = n.mime;
@@ -351,8 +365,8 @@ IconData iconFor(Node n) {
   return Icons.insert_drive_file_outlined;
 }
 
-class _ErrorView extends StatelessWidget {
-  const _ErrorView({required this.text, required this.onRetry});
+class ErrorView extends StatelessWidget {
+  const ErrorView({super.key, required this.text, required this.onRetry});
 
   final String text;
   final VoidCallback onRetry;

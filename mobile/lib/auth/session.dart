@@ -2,12 +2,14 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
-import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../api/client.dart';
 import '../api/files_api.dart';
 import '../api/models.dart';
+import '../api/photos_api.dart';
 import '../files/uploads.dart';
+import '../photos/backup_controller.dart';
+import 'token_store.dart';
 
 const appVersion = '0.1.0';
 
@@ -16,14 +18,16 @@ enum SessionState { loading, signedOut, signedIn }
 /// Who is signed in, to which server. The server address and device tokens
 /// are kept in the Android Keystore / iOS Keychain.
 class Session extends ChangeNotifier {
-  Session({FlutterSecureStorage? storage}) : _storage = storage ?? const FlutterSecureStorage();
+  Session({TokenStore? store}) : _store = store ?? const TokenStore();
 
-  final FlutterSecureStorage _storage;
+  final TokenStore _store;
 
   SessionState state = SessionState.loading;
   ApiClient? api;
   FilesApi? files;
   Uploads? uploads;
+  PhotosApi? photos;
+  BackupController? backup;
 
   /// The last server signed in to, offered again on the sign-in page.
   String lastServer = '';
@@ -34,45 +38,22 @@ class Session extends ChangeNotifier {
   late final String deviceName;
   late final String userAgent;
 
-  static const _kServer = 'server';
-  static const _kAccess = 'access_token';
-  static const _kRefresh = 'refresh_token';
-  static const _kExpires = 'access_expires_ms';
-
   Future<void> load() async {
     await _describeDevice();
-    final all = await _storage.readAll();
-    lastServer = all[_kServer] ?? '';
-    final refresh = all[_kRefresh];
-    if (lastServer.isEmpty || refresh == null) {
+    lastServer = await _store.server();
+    final tokens = await _store.tokens();
+    if (lastServer.isEmpty || tokens == null) {
       state = SessionState.signedOut;
     } else {
-      final expires = int.tryParse(all[_kExpires] ?? '') ?? 0;
-      _start(Uri.parse(lastServer), Tokens(all[_kAccess] ?? '', refresh, DateTime.fromMillisecondsSinceEpoch(expires)));
+      _start(Uri.parse(lastServer), tokens);
     }
     notifyListeners();
   }
 
   Future<void> _describeDevice() async {
-    final info = DeviceInfoPlugin();
-    var name = Platform.isIOS ? 'iPhone' : 'Android phone';
-    var os = Platform.operatingSystem;
-    try {
-      if (Platform.isAndroid) {
-        final a = await info.androidInfo;
-        final maker = a.manufacturer.isEmpty ? '' : '${a.manufacturer[0].toUpperCase()}${a.manufacturer.substring(1)} ';
-        name = a.model.toLowerCase().startsWith(a.manufacturer.toLowerCase()) ? a.model : '$maker${a.model}';
-        os = 'Android ${a.version.release}';
-      } else if (Platform.isIOS) {
-        final i = await info.iosInfo;
-        name = i.name.isEmpty ? i.model : i.name;
-        os = 'iOS ${i.systemVersion}';
-      }
-    } catch (_) {
-      // Keep the generic name.
-    }
-    deviceName = name.trim().isEmpty ? 'Phone' : name.trim();
-    userAgent = 'kumokeep-mobile/$appVersion ($os)';
+    final d = await describeDevice();
+    deviceName = d.name;
+    userAgent = d.userAgent;
   }
 
   /// Normalises what the user typed: "cloud.example.com" means https.
@@ -94,7 +75,7 @@ class Session extends ChangeNotifier {
 
   /// Called with the tokens from a finished sign-in.
   Future<void> signedIn(ApiClient client, Tokens tokens) async {
-    await _save(client.baseUrl.toString(), tokens);
+    await _store.save(client.baseUrl.toString(), tokens);
     lastServer = client.baseUrl.toString();
     signedOutByServer = false;
     _start(client.baseUrl, tokens, client: client);
@@ -102,23 +83,15 @@ class Session extends ChangeNotifier {
   }
 
   void _start(Uri server, Tokens tokens, {ApiClient? client}) {
-    final c = client ?? clientFor(server);
-    c
-      ..tokens = tokens
-      ..onTokens = ((t) => _save(server.toString(), t))
-      ..onSignedOut = (() => _signedOut(byServer: true));
+    final c = (client ?? clientFor(server))..tokens = tokens;
+    _store.attach(c, onSignedOut: () => _signedOut(byServer: true));
     api = c;
     files = FilesApi(c);
     uploads = Uploads(c);
+    photos = PhotosApi(c);
+    backup = BackupController(c)..load();
     state = SessionState.signedIn;
   }
-
-  Future<void> _save(String server, Tokens t) => Future.wait([
-        _storage.write(key: _kServer, value: server),
-        _storage.write(key: _kAccess, value: t.access),
-        _storage.write(key: _kRefresh, value: t.refresh),
-        _storage.write(key: _kExpires, value: '${t.expiresAt.millisecondsSinceEpoch}'),
-      ]);
 
   /// Signs out here and on the server; signs out here even if the server
   /// can't be reached.
@@ -133,15 +106,15 @@ class Session extends ChangeNotifier {
 
   Future<void> _signedOut({required bool byServer}) async {
     if (state != SessionState.signedIn) return;
-    await Future.wait([
-      _storage.delete(key: _kAccess),
-      _storage.delete(key: _kRefresh),
-      _storage.delete(key: _kExpires),
-    ]);
+    await _store.clear();
     for (final t in uploads?.tasks ?? <UploadTask>[]) {
       if (t.active) uploads!.cancel(t);
     }
     uploads?.dispose();
+    await backup?.reset();
+    backup?.dispose();
+    backup = null;
+    photos = null;
     api?.close();
     api = null;
     files = null;
@@ -155,4 +128,26 @@ class Session extends ChangeNotifier {
   Me? me;
 
   Future<Me> loadMe() async => me ??= await files!.me();
+}
+
+/// This device's name, shown on the Devices page, and the app's User-Agent.
+Future<({String name, String userAgent})> describeDevice() async {
+  final info = DeviceInfoPlugin();
+  var name = Platform.isIOS ? 'iPhone' : 'Android phone';
+  var os = Platform.operatingSystem;
+  try {
+    if (Platform.isAndroid) {
+      final a = await info.androidInfo;
+      final maker = a.manufacturer.isEmpty ? '' : '${a.manufacturer[0].toUpperCase()}${a.manufacturer.substring(1)} ';
+      name = a.model.toLowerCase().startsWith(a.manufacturer.toLowerCase()) ? a.model : '$maker${a.model}';
+      os = 'Android ${a.version.release}';
+    } else if (Platform.isIOS) {
+      final i = await info.iosInfo;
+      name = i.name.isEmpty ? i.model : i.name;
+      os = 'iOS ${i.systemVersion}';
+    }
+  } catch (_) {
+    // Keep the generic name.
+  }
+  return (name: name.trim().isEmpty ? 'Phone' : name.trim(), userAgent: 'kumokeep-mobile/$appVersion ($os)');
 }

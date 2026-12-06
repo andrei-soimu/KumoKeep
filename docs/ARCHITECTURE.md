@@ -490,8 +490,10 @@ into translated messages:
   into `Photos/<year>/<month>/`.
 - The desktop client syncs `Photos/` **two-way** to a local folder, like any other
   folder. Thumbnails and the photo index are server-side only and never synced.
-- Later: mobile auto-upload via tus into `Photos/<year>/<month>/`,
-  deduplicated by content hash; stripping EXIF GPS from shared photos.
+- The mobile app backs up the phone's photos into `Photos/<year>/<month>/`
+  of the date taken, deduplicated by content hash (see
+  [Photo backup](#photo-backup)).
+- Later: stripping EXIF GPS from shared photos.
 
 ### Password manager
 
@@ -1007,13 +1009,58 @@ English and Italian, light and dark like the system.
   existing name asks Replace or Skip, as on the web), new folder, rename,
   move to trash. An account sheet shows the user, server, storage used and
   Sign out (which also removes the device on the server).
-- **Later:** photo timeline and background auto-upload (`photo_manager` +
-  `workmanager`), notes (offline-first), moving files, the trash.
+- **Photos tab:** the timeline by month (pages of 200 as you scroll),
+  thumbnails cached on disk by photo and thumbnail version (six fetched at a
+  time, the latest asked for first), and a viewer: swipe, pinch or
+  double-tap to zoom, details, and the original (or a video) opened in
+  another app. Photo backup, below.
+- **Later:** notes (offline-first), moving files, the trash, playing videos
+  in the app.
 - Passwords are handled by the official Bitwarden apps, not this app.
 - The API client is hand-written (`mobile/lib/api`), following
   `api/openapi.yaml`, like the desktop client's.
 - Debug builds may use plain HTTP (the emulator reaches a development server
   on the computer at `http://10.0.2.2:8080`); release builds need HTTPS.
+
+### Photo backup
+
+Turned on from the Photos tab, for all the photos already on the phone or
+only those taken from then on; Wi-Fi only (default) and videos (default
+on) are options. It runs when the app opens or comes back to the
+foreground, from **Back up now**, and on Android in the background: a
+WorkManager periodic task every 30 minutes, when the battery isn't low and
+on an unmetered network if Wi-Fi only. iOS backs up only while the app is
+open.
+
+A run (`mobile/lib/photos/backup.dart`):
+
+1. lists the library through `photo_manager`, newest first, skipping
+   photos it backed up already (kept in a state file as asset id →
+   modification time, so an edited photo is looked at again);
+2. hashes a batch of 20 and asks `POST /api/v1/photos/known` which the
+   user already has, **anywhere and including the trash**: those are done.
+   A photo synced from a computer isn't uploaded twice, and one deleted on
+   purpose stays deleted;
+3. uploads the rest with tus into the folder from
+   `POST /api/v1/photos/upload-folder?month=YYYY-MM` for the date taken,
+   with the `sha256` metadata, which the server checks. A different file
+   with the same name gets a numbered name, `IMG_1234 (2).jpg`.
+
+A background run stops after 8 minutes (Android allows about 10) and the
+next carries on. Signing out turns the backup off and forgets its state, as
+another account may sign in.
+
+The UI and the background task are different isolates, perhaps different
+processes, sharing the device tokens. A refresh token works once and a
+second use revokes the device, so **a refresh holds a lock shared by both**
+and first re-reads the stored tokens: if the other side has refreshed
+meanwhile, it takes those instead of spending the old refresh token. The
+lock (`mobile/lib/util/app_lock.dart`) is a name in Dart's
+`IsolateNameServer` within a process plus an exclusive file lock across
+processes (POSIX file locks belong to a process, so they can't keep two
+isolates apart). The same kind of lock keeps two backup runs from
+overlapping, and the holder answers pings with its progress, which the UI
+shows for a run in the background.
 
 ### App sign-in
 
@@ -1142,8 +1189,9 @@ Environment variables (a config file may be added later):
      WebP thumbnails via `vipsthumbnail` (Go fallback) and video posters via
      `ffmpeg`; timeline and albums API; web timeline, viewer, selection,
      albums and uploads. Docker image ships vips and ffmpeg.
-   - *Later:* mobile auto-upload with deduplication (with the mobile app),
-     stripping GPS from shared photos.
+   - *Done:* mobile backup with deduplication by content hash (with the
+     mobile app).
+   - *Later:* stripping GPS from shared photos.
 6. **Vault:**
    - *Done:* steps 1 and 2 of the order above: registration gated by the
      web app, prelogin, password and refresh sign-in, sync, items and
@@ -1194,4 +1242,7 @@ Environment variables (a config file may be added later):
      two-step codes (see [App sign-in](#app-sign-in)) and a file browser
      with uploads, downloads, new folder, rename and trash. Tested on the
      Android emulator against a local server; iOS builds need a Mac.
-   - *Next:* photo timeline and background auto-upload.
+   - *Done:* Photos tab: timeline, viewer, and photo backup in the app and
+     in the background on Android (see [Photo backup](#photo-backup)).
+     Tested on the Android emulator.
+   - *Next:* notes, offline-first.

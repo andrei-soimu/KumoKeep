@@ -133,6 +133,7 @@ func (s *Server) Handler() http.Handler {
 	// Photos: images and videos under /Photos, also covered by the files scope.
 	api.Handle("GET /api/v1/photos", s.requireScope(auth.ScopeFiles, s.handleTimeline))
 	api.Handle("POST /api/v1/photos/upload-folder", s.requireScope(auth.ScopeFiles, s.handleUploadFolder))
+	api.Handle("POST /api/v1/photos/known", s.requireScope(auth.ScopeFiles, s.handleKnownPhotos))
 	api.Handle("GET /api/v1/photos/{id}", s.requireScope(auth.ScopeFiles, s.handleGetPhoto))
 	api.Handle("GET /api/v1/photos/{id}/thumbnail", s.requireScope(auth.ScopeFiles, s.handleThumbnail))
 	// The password vault, as the web app sees it (signed-in browsers only).
