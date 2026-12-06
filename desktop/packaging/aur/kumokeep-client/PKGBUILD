@@ -15,7 +15,7 @@ url='https://github.com/andrei-soimu/KumoKeep'
 license=(AGPL-3.0-only)
 makedepends=(go nodejs npm gtk4 webkitgtk-6.0)
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('SKIP') # updpkgsums once v$pkgver is tagged
+sha256sums=('9e54376faa37c9ef92ca36dd131994594f34578c71ce42a164d9c9013090f9a2')
 
 _src=KumoKeep-$pkgver
 
