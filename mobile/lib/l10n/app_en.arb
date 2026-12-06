@@ -252,5 +252,46 @@
   "backupNever": "Not backed up yet.",
   "backupBackgroundAndroid": "Backs up while the app is open, and in the background about every half hour when the battery isn't low.",
   "backupBackgroundIos": "Backs up while the app is open.",
-  "backupKnownNote": "A photo already in your files, even in the trash, isn't uploaded again: delete one there and it stays deleted."
+  "backupKnownNote": "A photo already in your files, even in the trash, isn't uploaded again: delete one there and it stays deleted.",
+  "notesTitle": "Notes",
+  "newNote": "New note",
+  "untitledNote": "Untitled",
+  "searchNotes": "Search notes",
+  "clearSearch": "Clear",
+  "allNotes": "All",
+  "noNotes": "No notes yet. Notes you write here are kept on this phone and synced, so you can write offline.",
+  "noNotesFound": "No notes match.",
+  "notSyncedYet": "Not synced yet",
+  "notesSyncing": "Syncing…",
+  "notesSynced": "Notes are synced.",
+  "notesPending": "{count, plural, =1{1 note not synced yet} other{{count} notes not synced yet}}",
+  "@notesPending": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "titleLabel": "Title",
+  "noteHint": "Write in Markdown",
+  "noteDeletedElsewhere": "This note was deleted elsewhere.",
+  "signOutUnsyncedNotes": "{count, plural, =1{1 note isn't synced yet and will be lost.} other{{count} notes aren't synced yet and will be lost.}}",
+  "@signOutUnsyncedNotes": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "noteConflictCopy": "{title} (conflict {date})",
+  "@noteConflictCopy": {
+    "placeholders": {
+      "title": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  }
 }

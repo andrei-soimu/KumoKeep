@@ -111,5 +111,22 @@
   "backupNever": "Nessun backup ancora.",
   "backupBackgroundAndroid": "Fa il backup mentre l'app è aperta e, in background, circa ogni mezz'ora se la batteria non è scarica.",
   "backupBackgroundIos": "Fa il backup mentre l'app è aperta.",
-  "backupKnownNote": "Una foto già nei tuoi file, anche nel cestino, non viene ricaricata: se la elimini lì, resta eliminata."
+  "backupKnownNote": "Una foto già nei tuoi file, anche nel cestino, non viene ricaricata: se la elimini lì, resta eliminata.",
+  "notesTitle": "Note",
+  "newNote": "Nuova nota",
+  "untitledNote": "Senza titolo",
+  "searchNotes": "Cerca nelle note",
+  "clearSearch": "Cancella",
+  "allNotes": "Tutte",
+  "noNotes": "Ancora nessuna nota. Le note che scrivi qui restano sul telefono e vengono sincronizzate, così puoi scrivere anche offline.",
+  "noNotesFound": "Nessuna nota trovata.",
+  "notSyncedYet": "Non ancora sincronizzata",
+  "notesSyncing": "Sincronizzazione…",
+  "notesSynced": "Le note sono sincronizzate.",
+  "notesPending": "{count, plural, =1{1 nota non ancora sincronizzata} other{{count} note non ancora sincronizzate}}",
+  "titleLabel": "Titolo",
+  "noteHint": "Scrivi in Markdown",
+  "noteDeletedElsewhere": "Questa nota è stata eliminata altrove.",
+  "signOutUnsyncedNotes": "{count, plural, =1{1 nota non è ancora sincronizzata e andrà persa.} other{{count} note non sono ancora sincronizzate e andranno perse.}}",
+  "noteConflictCopy": "{title} (conflitto {date})"
 }

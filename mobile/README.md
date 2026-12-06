@@ -1,8 +1,8 @@
 # KumoKeep mobile app (Flutter)
 
 KumoKeep for Android and iOS: sign in; browse, open, upload, rename and
-trash your files; see your photo timeline and back up the phone's photos,
-in the background on Android. Notes come next. Design:
+trash your files; write notes, offline too; see your photo timeline and
+back up the phone's photos, in the background on Android. Design:
 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#mobile-app-flutter).
 
 Passwords are handled by the official Bitwarden apps pointed at `https://<host>/vault`.

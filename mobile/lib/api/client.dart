@@ -271,5 +271,8 @@ class ApiClient {
 
   static ApiException errorOf(http.Response resp) => _error(resp);
 
+  /// The decoded body of a 2xx answer, or throws its error.
+  static Map<String, dynamic> checkJson(http.Response resp) => _check(resp);
+
   void close() => _http.close();
 }

@@ -33,7 +33,10 @@ class _AccountSheetState extends State<_AccountSheet> {
       context: context,
       builder: (context) => AlertDialog(
         title: Text(l.signOutConfirm),
-        content: Text(l.signOutBody),
+        content: Text([
+          l.signOutBody,
+          if ((widget.session.notes?.pendingCount ?? 0) > 0) l.signOutUnsyncedNotes(widget.session.notes!.pendingCount),
+        ].join('\n\n')),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: Text(l.cancelButton)),
           FilledButton(onPressed: () => Navigator.pop(context, true), child: Text(l.signOut)),

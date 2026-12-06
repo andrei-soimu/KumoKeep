@@ -439,7 +439,8 @@ into translated messages:
   (`PUT …/content` with a required `If-Match`), create notebook, and
   attachment images for the preview (raster images inside `/Notes` only,
   inline, sandboxed). Rename, move and delete use the files API.
-- Edited in the web app, the mobile app (offline-first, later) and **any local
+- Edited in the web app, the mobile app (offline-first, see
+  [Notes in the mobile app](#notes-in-the-mobile-app)) and **any local
   editor** via the desktop client, which syncs `Notes/` to a local folder.
   Every write is conditional on the version read, so concurrent edits produce
   conflict copies, never lost text: the web editor offers "keep both" (saves
@@ -1014,13 +1015,44 @@ English and Italian, light and dark like the system.
   time, the latest asked for first), and a viewer: swipe, pinch or
   double-tap to zoom, details, and the original (or a video) opened in
   another app. Photo backup, below.
-- **Later:** notes (offline-first), moving files, the trash, playing videos
-  in the app.
+- **Notes tab:** every note kept on the phone, so they can be read, searched
+  and edited offline (see [Notes in the mobile app](#notes-in-the-mobile-app)).
+- **Later:** a Markdown preview for notes, moving files, the trash, playing
+  videos in the app.
 - Passwords are handled by the official Bitwarden apps, not this app.
 - The API client is hand-written (`mobile/lib/api`), following
   `api/openapi.yaml`, like the desktop client's.
 - Debug builds may use plain HTTP (the emulator reaches a development server
   on the computer at `http://10.0.2.2:8080`); release builds need HTTPS.
+
+### Notes in the mobile app
+
+The app keeps a copy of every note under `Notes/`: the text in a file per
+note, the rest (server id, notebook, title, tags, the server version the
+text is based on, pending changes) in an index, all in the app's private
+storage (`mobile/lib/notes/notes_store.dart`). The list, search (every
+word in the title, tags or text, case and accents ignored) and the editor
+work from that copy, with or without a connection.
+
+- **Editing** saves on the phone at once (a moment after typing stops) and
+  syncs two seconds later. Changing the title renames the file, as on the
+  web; a title from front matter can't be changed in the app.
+- **A sync** runs when the app starts or comes back to the foreground,
+  every minute while it's open, after edits, and from the sync button or
+  pulling the list down. It first sends the changes made here, each
+  conditional on the version they were based on: new notes
+  (`POST /api/v1/notes`), text (`PUT …/content` with `If-Match`), renames
+  and deletions (files API, `If-Match`). Then it lists the notes and fetches
+  the text of those whose version changed, four at a time.
+- **Conflicts:** a note changed on both sides keeps the server's text, and
+  this phone's becomes a new note next to it, `Plan (conflict 2026-12-06
+  14.24)`, as the web editor's "keep both". A note deleted on the server but
+  edited here is created again; one deleted here but changed on the server
+  stays. No text is lost.
+- Each local edit bumps a counter, so a sync never marks as saved text typed
+  while it was sending.
+- Signing out deletes the copy; the sign-out dialog says how many notes
+  aren't synced yet.
 
 ### Photo backup
 
@@ -1182,8 +1214,8 @@ Environment variables (a config file may be added later):
    - *Done:* Markdown index with FTS5 search (accents folded), notebooks and
      tags from folders and front matter, notes API, web editor with preview,
      autosave and conflict copies.
-   - *Later:* offline sync in the mobile app once it exists, pasting images
-     into notes, links between notes.
+   - *Done:* offline-first notes in the mobile app.
+   - *Later:* pasting images into notes, links between notes.
 5. **Photos:**
    - *Done:* job queue; index over `Photos/` with EXIF/ffprobe metadata;
      WebP thumbnails via `vipsthumbnail` (Go fallback) and video posters via
@@ -1245,4 +1277,8 @@ Environment variables (a config file may be added later):
    - *Done:* Photos tab: timeline, viewer, and photo backup in the app and
      in the background on Android (see [Photo backup](#photo-backup)).
      Tested on the Android emulator.
-   - *Next:* notes, offline-first.
+   - *Done:* Notes tab: notes kept on the phone, searchable and editable
+     offline, synced with conflict copies (see
+     [Notes in the mobile app](#notes-in-the-mobile-app)). Tested on the
+     Android emulator, offline and back.
+   - *Next:* a Markdown preview for notes; moving files and the trash.

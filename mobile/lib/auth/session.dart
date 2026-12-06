@@ -2,12 +2,15 @@ import 'dart:io';
 
 import 'package:device_info_plus/device_info_plus.dart';
 import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
 
 import '../api/client.dart';
 import '../api/files_api.dart';
 import '../api/models.dart';
+import '../api/notes_api.dart';
 import '../api/photos_api.dart';
 import '../files/uploads.dart';
+import '../notes/notes_store.dart';
 import '../photos/backup_controller.dart';
 import 'token_store.dart';
 
@@ -28,6 +31,9 @@ class Session extends ChangeNotifier {
   Uploads? uploads;
   PhotosApi? photos;
   BackupController? backup;
+  NotesStore? notes;
+
+  late final Directory _support;
 
   /// The last server signed in to, offered again on the sign-in page.
   String lastServer = '';
@@ -40,6 +46,7 @@ class Session extends ChangeNotifier {
 
   Future<void> load() async {
     await _describeDevice();
+    _support = await getApplicationSupportDirectory();
     lastServer = await _store.server();
     final tokens = await _store.tokens();
     if (lastServer.isEmpty || tokens == null) {
@@ -90,6 +97,8 @@ class Session extends ChangeNotifier {
     uploads = Uploads(c);
     photos = PhotosApi(c);
     backup = BackupController(c)..load();
+    notes = NotesStore(NotesApi(c), Directory('${_support.path}/notes'));
+    notes!.load().then((_) => notes?.sync()).ignore();
     state = SessionState.signedIn;
   }
 
@@ -115,6 +124,10 @@ class Session extends ChangeNotifier {
     backup?.dispose();
     backup = null;
     photos = null;
+    // Notes not synced yet are lost; the sign-out dialog says how many.
+    await notes?.wipe();
+    notes?.dispose();
+    notes = null;
     api?.close();
     api = null;
     files = null;
