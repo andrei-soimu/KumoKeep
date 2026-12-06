@@ -55,13 +55,27 @@ func JoinPath(parent, name string) string {
 	return parent + "/" + name
 }
 
-// numberedName returns "name (i).ext", used when restoring into an occupied name.
+// numberedName returns "name (i).ext", used when restoring into an occupied
+// name. A long name is shortened before the number so the result still fits
+// in MaxNameBytes.
 func numberedName(name string, i int) string {
 	ext := path.Ext(name)
-	if ext == name { // ".bashrc"
+	if ext == name || len(ext) > 16 { // ".bashrc", or not really an extension
 		ext = ""
 	}
-	return fmt.Sprintf("%s (%d)%s", strings.TrimSuffix(name, ext), i, ext)
+	suffix := fmt.Sprintf(" (%d)%s", i, ext)
+	return cutUTF8(strings.TrimSuffix(name, ext), MaxNameBytes-len(suffix)) + suffix
+}
+
+// cutUTF8 shortens s to at most n bytes without splitting a character.
+func cutUTF8(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }
 
 // diskPath maps a node path to its location inside the user's data root.

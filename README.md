@@ -47,6 +47,7 @@ Build a single binary with the web app embedded:
 ```bash
 make web server              # → server/bin/kumokeep
 make test
+make fuzz                    # every fuzz test, 30 s each (FUZZTIME=5m for longer)
 ```
 
 ## Linux client

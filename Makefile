@@ -1,4 +1,4 @@
-.PHONY: all web server desktop desktop-sync desktop-app desktop-ui desktop-icons aur-srcinfo generate test vet vuln i18n-check dev-server dev-web clean
+.PHONY: all web server desktop desktop-sync desktop-app desktop-ui desktop-icons aur-srcinfo generate test fuzz vet vuln i18n-check dev-server dev-web clean
 
 DIST := server/internal/web/dist
 BIN  := server/bin/kumokeep
@@ -59,6 +59,11 @@ i18n-check:
 vet:
 	cd server && go vet ./...
 	cd desktop && go vet -tags purego ./...
+
+## fuzz: run every fuzz test for FUZZTIME each (default 30s); a failing
+## input is saved under the package's testdata/fuzz and then runs in make test
+fuzz:
+	FUZZTIME=$(or $(FUZZTIME),30s) scripts/fuzz.sh
 
 vuln:
 	cd server && go run golang.org/x/vuln/cmd/govulncheck@latest ./...

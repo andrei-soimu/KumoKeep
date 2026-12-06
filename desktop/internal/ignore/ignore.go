@@ -107,7 +107,7 @@ func translate(p string) string {
 			b.WriteString("[" + strings.ReplaceAll(class, `\`, `\\`) + "]")
 			i += end + 1
 		default:
-			b.WriteString(regexp.QuoteMeta(string(c)))
+			b.WriteString(regexp.QuoteMeta(p[i : i+1])) // a byte: string(c) would re-encode it as a rune
 		}
 	}
 	return b.String()

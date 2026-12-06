@@ -51,15 +51,31 @@ func depth(p string) int { return strings.Count(p, "/") }
 // under reports whether p is inside folder dir (not dir itself).
 func under(p, dir string) bool { return strings.HasPrefix(p, dir+"/") }
 
-// conflictName is "name (conflict from host 2026-11-28 14.03).ext".
+// conflictName is "name (conflict from host 2026-11-28 14.03).ext". A long
+// name is shortened before the label so the result stays within 255 bytes.
 func conflictName(name, host string, t time.Time, n int) string {
 	ext := path.Ext(name)
 	if ext == name || len(ext) > 16 {
 		ext = ""
 	}
-	label := fmt.Sprintf("conflict from %s %s", host, t.Format("2006-01-02 15.04"))
+	label := fmt.Sprintf(" (conflict from %s %s", host, t.Format("2006-01-02 15.04"))
 	if n > 1 {
 		label += fmt.Sprintf(" %d", n)
 	}
-	return fmt.Sprintf("%s (%s)%s", strings.TrimSuffix(name, ext), label, ext)
+	label += ")" + ext
+	return cutUTF8(strings.TrimSuffix(name, ext), 255-len(label)) + label
+}
+
+// cutUTF8 shortens s to at most n bytes without splitting a character.
+func cutUTF8(s string, n int) string {
+	if n <= 0 {
+		return ""
+	}
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n]
 }

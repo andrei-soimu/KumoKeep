@@ -271,7 +271,15 @@ detail and the time. Writing never fails the action being audited.
   `KUMOKEEP_CONTENT_URL` is configured; otherwise as `Content-Disposition: attachment`
   with a sandboxing CSP.
 - Request body limits everywhere; uploads only through tus or WebDAV.
-- Fuzz tests for parsers that handle untrusted input (EXIF, WebDAV XML, paths).
+- **Fuzz tests** (Go's native fuzzing) for code that handles untrusted
+  input: file names and generated names (restore and conflict copies),
+  Markdown notes and their front matter, photo EXIF, tus upload metadata and
+  `If-Match`, vault items from the apps; and in the desktop client, ignore
+  patterns, names from the server, encrypted vault values and backup files.
+  Their seed inputs run in `make test`; `make fuzz` runs each one for
+  `FUZZTIME` (30 s by default), and a failing input is saved under the
+  package's `testdata/fuzz` to stay as a regression test. WebDAV XML is
+  parsed by `golang.org/x/net/webdav`, fuzzed upstream.
 - `govulncheck` and dependency updates in CI.
 - An **audit log** records security events: logins, failures, 2FA changes,
   invites, admin actions, device revocations. Users see their own on the
@@ -1114,4 +1122,8 @@ Environment variables (a config file may be added later):
    - *Done:* activity lists from the audit log: each user's on the Security
      page, everyone's for administrators (see
      [Activity and audit log](#activity-and-audit-log)).
-   - *Next:* fuzzing, publishing the Docker image.
+   - *Done:* fuzz tests for untrusted input (see [Web security](#web-security)).
+     They found three bugs, now fixed: desktop ignore patterns with
+     non-ASCII characters never matched, and conflict copies and files
+     restored into an occupied name could get names over 255 bytes.
+   - *Next:* publishing the Docker image.

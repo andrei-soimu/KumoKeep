@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/evanoberholster/imagemeta"
 	"github.com/evanoberholster/imagemeta/meta"
@@ -89,17 +91,38 @@ func rotated(o meta.Orientation) bool {
 	return o >= 5 && o <= 8
 }
 
+// maxCameraRunes caps the camera name kept from EXIF.
+const maxCameraRunes = 100
+
 // camera joins make and model without repeating the make ("Apple iPhone
-// 15", "Canon EOS R6", not "Canon Canon EOS R6").
+// 15", "Canon EOS R6", not "Canon Canon EOS R6"). EXIF strings can hold
+// anything, so control characters and invalid UTF-8 are dropped and the
+// result is capped.
 func camera(make, model string) string {
-	make, model = strings.TrimSpace(make), strings.TrimSpace(model)
-	if make == "" || strings.HasPrefix(strings.ToLower(model), strings.ToLower(make)) {
-		return model
+	make, model = cleanEXIF(make), cleanEXIF(model)
+	var s string
+	switch {
+	case make == "" || strings.HasPrefix(strings.ToLower(model), strings.ToLower(make)):
+		s = model
+	case model == "":
+		s = make
+	default:
+		s = make + " " + model
 	}
-	if model == "" {
-		return make
+	if r := []rune(s); len(r) > maxCameraRunes {
+		s = strings.TrimSpace(string(r[:maxCameraRunes]))
 	}
-	return make + " " + model
+	return s
+}
+
+func cleanEXIF(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r == utf8.RuneError || unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, ""))
+	return strings.TrimSpace(s)
 }
 
 // videoMeta asks ffprobe for a video's size, length and creation time.
