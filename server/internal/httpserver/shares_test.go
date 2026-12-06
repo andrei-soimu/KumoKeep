@@ -1,14 +1,19 @@
 package httpserver
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/andrei-soimu/KumoKeep/server/internal/photos/phototest"
+	"github.com/evanoberholster/imagemeta"
 )
 
 // public calls a visitor endpoint with no cookies.
@@ -292,5 +297,52 @@ func TestRedactPath(t *testing.T) {
 		if got := redactPath(in); got != want {
 			t.Errorf("redactPath(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// Shared photos are served without where they were taken; the owner's own
+// download keeps it.
+func TestShareStripsLocation(t *testing.T) {
+	e := newTestEnv(t)
+	e.loginAs(t, "alice")
+	root := e.rootID(t)
+	dir := e.mkdirAt(t, root, "Holiday")
+	photo := string(phototest.JPEG(32, 24, phototest.EXIF{Make: "Canon", Taken: "2026:05:01 10:20:30",
+		Lat: [3]uint32{41, 53, 24}, LatRef: "N", Lon: [3]uint32{12, 29, 32}, LonRef: "E"}))
+	id := e.uploadAt(t, dir, "rome.jpg", photo)
+	e.uploadAt(t, dir, "notes.txt", "hello")
+	tok := tokenOf(e.share(t, dir, `{}`))
+
+	gps := func(b []byte) (float64, int) {
+		ex, err := imagemeta.Decode(bytes.NewReader(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return ex.GPS.Latitude(), ex.SelectedDate().Year()
+	}
+	own, _ := io.ReadAll(e.do(t, "GET", "/api/v1/files/"+id+"/content", "", nil).Body)
+	if lat, _ := gps(own); lat == 0 {
+		t.Fatal("the owner's download lost its GPS")
+	}
+
+	content := "/api/v1/public/shares/" + tok + "/content?path=" + url.QueryEscape("/rome.jpg")
+	r := e.public(t, "GET", content, "", nil)
+	shared, _ := io.ReadAll(r.Body)
+	if lat, year := gps(shared); lat != 0 || year != 2026 {
+		t.Fatalf("shared: latitude %v, year %d", lat, year)
+	}
+	if len(shared) != len(photo) || !strings.HasSuffix(r.Header.Get("ETag"), `-nogps"`) {
+		t.Fatalf("size %d, ETag %s", len(shared), r.Header.Get("ETag"))
+	}
+	// Ranges return the stripped bytes too.
+	part := e.public(t, "GET", content, "", map[string]string{"Range": "bytes=10-299"})
+	got, _ := io.ReadAll(part.Body)
+	if part.StatusCode != http.StatusPartialContent || !bytes.Equal(got, shared[10:300]) {
+		t.Fatalf("range: %d, same bytes %v", part.StatusCode, bytes.Equal(got, shared[10:300]))
+	}
+	// Other files are served as they are.
+	txt := e.public(t, "GET", "/api/v1/public/shares/"+tok+"/content?path=/notes.txt", "", nil)
+	if b, _ := io.ReadAll(txt.Body); string(b) != "hello" || strings.Contains(txt.Header.Get("ETag"), "nogps") {
+		t.Fatalf("text: %q %s", b, txt.Header.Get("ETag"))
 	}
 }

@@ -3,12 +3,14 @@ package httpserver
 import (
 	"encoding/hex"
 	"errors"
+	"io"
 	"mime"
 	"net/http"
 	"strings"
 	"time"
 
 	"github.com/andrei-soimu/KumoKeep/server/internal/files"
+	"github.com/andrei-soimu/KumoKeep/server/internal/geostrip"
 )
 
 // Share links. Owners manage them under /api/v1/files/{id}/shares and
@@ -245,11 +247,18 @@ func (s *Server) handlePublicShareContent(w http.ResponseWriter, r *http.Request
 		mt = "application/octet-stream"
 	}
 	h.Set("Content-Type", mt)
+	// Where a photo or video was taken is left out (docs/ARCHITECTURE.md#files):
+	// the same bytes otherwise, so ranges and seeking still work.
+	var body io.ReadSeeker = f
+	tag := ""
+	if patches := geostrip.Patches(f, n.Size); len(patches) > 0 {
+		body, tag = geostrip.NewReader(f, patches), "-nogps"
+	}
 	if n.Sha256 != nil {
-		h.Set("ETag", `"`+hex.EncodeToString(n.Sha256)+`"`)
+		h.Set("ETag", `"`+hex.EncodeToString(n.Sha256)+tag+`"`)
 	}
 	if rg := r.Header.Get("Range"); r.Method == http.MethodGet && (rg == "" || strings.HasPrefix(rg, "bytes=0-")) {
 		s.files.CountShareDownload(r.Context(), ps)
 	}
-	http.ServeContent(w, r, "", time.UnixMilli(n.MtimeMs), f)
+	http.ServeContent(w, r, "", time.UnixMilli(n.MtimeMs), body)
 }

@@ -276,8 +276,9 @@ detail and the time. Writing never fails the action being audited.
 - Request body limits everywhere; uploads only through tus or WebDAV.
 - **Fuzz tests** (Go's native fuzzing) for code that handles untrusted
   input: file names and generated names (restore and conflict copies),
-  Markdown notes and their front matter, photo EXIF, tus upload metadata and
-  `If-Match`, vault items from the apps; and in the desktop client, ignore
+  Markdown notes and their front matter, photo EXIF, the metadata of shared
+  photos and videos (`geostrip`), tus upload metadata and `If-Match`, vault
+  items from the apps; and in the desktop client, ignore
   patterns, names from the server, encrypted vault values and backup files.
   Their seed inputs run in `make test`; `make fuzz` runs each one for
   `FUZZTIME` (30 s by default), and a failing input is saved under the
@@ -411,6 +412,21 @@ into translated messages:
   - Downloads are sandboxed attachments, counted for the owner. Public
     responses carry `X-Robots-Tag: noindex`, tokens are masked in logs, and
     repeated misses from one IP are throttled.
+  - **Where a photo was taken is left out** of files downloaded through a
+    link (`internal/geostrip`), for any file in it, not only under
+    `/Photos`. The location is overwritten in place as the file is
+    served, so it keeps its size and everything else (date taken,
+    orientation, camera), ranges and video seeking work, and nothing is
+    re-encoded or stored twice; the ETag gets `-nogps`. It covers EXIF GPS
+    (the GPS IFD is emptied) in JPEG, PNG, WebP, TIFF-based raw files and
+    HEIC/HEIF/AVIF; XMP location properties (`exif:GPS…`,
+    `photoshop:City`, `Iptc4xmpCore:Location`…, blanked with spaces); PNG
+    text chunks holding location (compressed ones become empty chunks that
+    decoders skip); and the location boxes of MP4/MOV (`©xyz`, `loci`,
+    QuickTime's `com.apple.quicktime.location.*`), zeroed and made `free`.
+    Checked against files from ImageMagick and ffmpeg, read back with both.
+    Files it can't parse are served unchanged. The owner's own downloads,
+    sync and WebDAV keep the location (the photo timeline uses it).
 - Quotas checked on every write.
 
 ### Notes
@@ -510,7 +526,8 @@ into translated messages:
 - The mobile app backs up the phone's photos into `Photos/<year>/<month>/`
   of the date taken, deduplicated by content hash (see
   [Photo backup](#photo-backup)).
-- Later: stripping EXIF GPS from shared photos.
+- Shared links leave out where photos and videos were taken (see
+  [Files](#files)).
 
 ### Password manager
 
@@ -1319,7 +1336,8 @@ Environment variables (a config file may be added later):
      albums and uploads. Docker image ships vips and ffmpeg.
    - *Done:* mobile backup with deduplication by content hash (with the
      mobile app).
-   - *Later:* stripping GPS from shared photos.
+   - *Done:* shared links leave out where photos and videos were taken
+     (EXIF and XMP location in images, location boxes in videos).
 6. **Vault:**
    - *Done:* steps 1 and 2 of the order above: registration gated by the
      web app, prelogin, password and refresh sign-in, sync, items and
