@@ -86,7 +86,7 @@ func (s *Server) handleLogin(w http.ResponseWriter, r *http.Request) {
 	// Per-IP limit counts every attempt; per-account limit counts failures only,
 	// so an attacker can't lock out a user from a single IP indefinitely.
 	if !s.loginByIP.Allow(meta.IP) || s.loginByAccount.Blocked(account) {
-		s.auth.Audit(r.Context(), "", "login.rate_limited", meta, map[string]any{"login": account})
+		s.auth.Audit(r.Context(), s.auth.UserIDForLogin(r.Context(), req.Login), "login.rate_limited", meta, map[string]any{"login": account})
 		writeRateLimited(w, loginWindow)
 		return
 	}

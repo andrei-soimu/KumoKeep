@@ -355,6 +355,7 @@ func (s *Service) Audit(ctx context.Context, userID, event string, meta ClientMe
 		UserID:    sql.NullString{String: userID, Valid: userID != ""},
 		Event:     event,
 		IP:        meta.IP,
+		UserAgent: truncate(meta.UserAgent, 256),
 		Detail:    string(d),
 		CreatedAt: s.now().Unix(),
 	})

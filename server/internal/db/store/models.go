@@ -41,6 +41,7 @@ type AuditLog struct {
 	IP        string
 	Detail    string
 	CreatedAt int64
+	UserAgent string
 }
 
 type Change struct {

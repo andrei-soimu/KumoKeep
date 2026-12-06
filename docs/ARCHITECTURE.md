@@ -232,6 +232,27 @@ per account (10 per 15 minutes).
 - Tested end to end with a software authenticator (P-256, no attestation)
   in Go and in the browser, and authenticator codes computed independently.
 
+### Activity and audit log
+
+Security events go to the `audit_log` table (`auth.Service.Audit`): the
+user, a dotted event name, the client IP and user agent, a small JSON
+detail and the time. Writing never fails the action being audited.
+
+- **Your activity:** the Security page lists the signed-in user's own
+  events (`GET /api/v1/account/activity`).
+- **Everyone's:** administrators get an Activity page
+  (`GET /api/v1/admin/activity`) with a username filter. Sign-ins with a
+  username that doesn't exist have no user; the name tried is in
+  `detail.login`. Refusals after the sign-in limit still name the account
+  when it exists.
+- Both lists page newest first (`before` = the previous page's `next`, up to
+  200 a page) and filter by group: sign-ins, two-step, devices and app
+  passwords, sharing, vault, accounts and invites, or refused/suspicious
+  events from any group.
+- Clients turn event names and details into sentences; unknown names show
+  as they are, so new events need no client update to appear.
+- Events are kept indefinitely; there's no retention setting yet.
+
 ## Web security
 
 - **Content-Security-Policy:** `default-src 'self'`, no inline scripts except
@@ -253,7 +274,9 @@ per account (10 per 15 minutes).
 - Fuzz tests for parsers that handle untrusted input (EXIF, WebDAV XML, paths).
 - `govulncheck` and dependency updates in CI.
 - An **audit log** records security events: logins, failures, 2FA changes,
-  invites, admin actions, device revocations.
+  invites, admin actions, device revocations. Users see their own on the
+  Security page, administrators everyone's (see
+  [Activity and audit log](#activity-and-audit-log)).
 
 ## Localisation
 
@@ -1088,4 +1111,7 @@ Environment variables (a config file may be added later):
      authenticator codes and recovery codes, on a Security page, with a
      reminder for administrators and an admin CLI reset (see
      [Two-step sign-in](#two-step-sign-in)).
-   - *Next:* audit log UI, fuzzing, publishing the Docker image.
+   - *Done:* activity lists from the audit log: each user's on the Security
+     page, everyone's for administrators (see
+     [Activity and audit log](#activity-and-audit-log)).
+   - *Next:* fuzzing, publishing the Docker image.

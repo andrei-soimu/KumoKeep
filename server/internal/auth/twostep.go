@@ -544,7 +544,7 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, u store.User, pas
 func (s *Service) UserByUsername(ctx context.Context, username string) (store.User, error) {
 	u, err := s.q.GetUserByUsername(ctx, strings.ToLower(strings.TrimSpace(username)))
 	if errors.Is(err, sql.ErrNoRows) {
-		return u, errors.New("no such user")
+		return u, ErrUnknownUser
 	}
 	return u, err
 }

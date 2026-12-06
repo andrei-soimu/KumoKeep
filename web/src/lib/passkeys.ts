@@ -1,7 +1,7 @@
 // Passkeys in the browser: the server's WebAuthn options (JSON, binary
 // fields as base64url) become navigator.credentials calls, and the
 // credential goes back as JSON in the same encoding.
-
+import { describeAgent } from './activity';
 import { ApiError } from './api';
 
 const fromB64u = (s: string): ArrayBuffer => {
@@ -104,28 +104,7 @@ export async function getPasskey(options: { publicKey: Json }): Promise<Json> {
 	};
 }
 
-/** A name for a new passkey, from the browser: "Firefox on Linux". */
+/** A name for a new passkey, from the browser: "Firefox · Linux". */
 export function suggestPasskeyName(): string {
-	const ua = navigator.userAgent;
-	const browser = /Edg\//.test(ua)
-		? 'Edge'
-		: /Firefox\//.test(ua)
-			? 'Firefox'
-			: /Chrome\//.test(ua)
-				? 'Chrome'
-				: /Safari\//.test(ua)
-					? 'Safari'
-					: '';
-	const os = /Android/.test(ua)
-		? 'Android'
-		: /iPhone|iPad/.test(ua)
-			? 'iOS'
-			: /Mac OS X/.test(ua)
-				? 'macOS'
-				: /Windows/.test(ua)
-					? 'Windows'
-					: /Linux/.test(ua)
-						? 'Linux'
-						: '';
-	return [browser, os].filter(Boolean).join(' · ') || 'Passkey';
+	return describeAgent(navigator.userAgent) || 'Passkey';
 }

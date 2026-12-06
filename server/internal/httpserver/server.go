@@ -78,6 +78,8 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/me", s.requireUser(s.handleMe))
 	api.Handle("PATCH /api/v1/me", s.requireUser(s.handleUpdateMe))
 	api.Handle("POST /api/v1/admin/invites", s.requireAdmin(s.handleCreateInvite))
+	api.Handle("GET /api/v1/admin/activity", s.requireAdmin(s.handleAdminActivity))
+	api.Handle("GET /api/v1/account/activity", s.requireSession(s.handleMyActivity))
 
 	// Two-step sign-in (docs/ARCHITECTURE.md#two-step-sign-in)
 	api.HandleFunc("POST /api/v1/auth/login/second-step", s.handleLoginSecondStep)

@@ -64,6 +64,12 @@
 				<Icon name="shield" />
 				{m.nav_security()}
 			</a>
+			{#if user.role === 'admin'}
+				<a class="nav-item link" href="/activity" aria-current={current('/activity')}>
+					<Icon name="activity" />
+					{m.nav_activity()}
+				</a>
+			{/if}
 		</nav>
 
 		<div class="bottom">

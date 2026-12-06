@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { getContext } from 'svelte';
-	import { api, errorMessage, Icon, m, type TwoStepStatus, type User } from '#lib';
+	import { ActivityList, api, errorMessage, Icon, m, type TwoStepStatus, type User } from '#lib';
 	import Authenticator from './Authenticator.svelte';
 	import NewRecoveryCodes from './NewRecoveryCodes.svelte';
 	import Passkeys from './Passkeys.svelte';
@@ -69,6 +69,17 @@
 		{/if}
 		<p class="hint">{m.security_footer()}</p>
 	{/if}
+
+	<div class="card">
+		<div class="head">
+			<span class="head-icon"><Icon name="activity" /></span>
+			<div class="title">
+				<h2>{m.activity_mine_title()}</h2>
+				<p class="muted">{m.activity_mine_intro()}</p>
+			</div>
+		</div>
+		<ActivityList load={api.myActivity} />
+	</div>
 </section>
 
 <style>

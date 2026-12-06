@@ -416,6 +416,49 @@ paths:
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
 
+  /account/activity:
+    get:
+      operationId: getMyActivity
+      summary: The signed-in user's security events (the Security page)
+      description: Sign-ins, refused attempts, two-step, device, share and vault changes on this account, newest first.
+      tags: [account]
+      security: [{ session: [] }]
+      parameters:
+        - $ref: "#/components/parameters/ActivityCategory"
+        - $ref: "#/components/parameters/ActivityBefore"
+        - $ref: "#/components/parameters/ActivityLimit"
+      responses:
+        "200":
+          description: A page of events
+          content: { application/json: { schema: { $ref: "#/components/schemas/ActivityPage" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+
+  /admin/activity:
+    get:
+      operationId: getAdminActivity
+      summary: Everyone's security events (administrators)
+      description: |
+        The whole audit log, newest first. Events have `user` set, except
+        sign-ins with a username that doesn't exist (see `detail.login`).
+      tags: [admin]
+      security: [{ session: [] }]
+      parameters:
+        - name: user
+          in: query
+          description: Only this username's events. 400 `unknown_user` if there's no such user.
+          schema: { type: string }
+        - $ref: "#/components/parameters/ActivityCategory"
+        - $ref: "#/components/parameters/ActivityBefore"
+        - $ref: "#/components/parameters/ActivityLimit"
+      responses:
+        "200":
+          description: A page of events
+          content: { application/json: { schema: { $ref: "#/components/schemas/ActivityPage" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+
   /admin/invites:
     post:
       operationId: createInvite
@@ -2069,6 +2112,23 @@ components:
       name: limit
       in: query
       schema: { type: integer, minimum: 1, maximum: 1000, default: 500 }
+    ActivityCategory:
+      name: category
+      in: query
+      description: |
+        Only one group of events: `sign_in` (login.*), `two_step`, `devices`
+        (device.*, app_password.*), `sharing`, `vault`, `accounts` (user.*,
+        invite.*), or `problems` (refused or suspicious, from any group).
+      schema: { type: string, enum: [sign_in, two_step, devices, sharing, vault, accounts, problems] }
+    ActivityBefore:
+      name: before
+      in: query
+      description: Only events older than this ID; pass the previous page's `next`.
+      schema: { type: integer, minimum: 1 }
+    ActivityLimit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
 
   securitySchemes:
     session:
@@ -2109,6 +2169,42 @@ components:
         locale: { $ref: "#/components/schemas/Locale" }
         created_at: { type: string, format: date-time }
         two_step: { type: boolean, description: Two-step sign-in is on }
+
+    ActivityEvent:
+      type: object
+      required: [id, event, ip, user_agent, detail, created_at]
+      properties:
+        id: { type: integer }
+        event:
+          type: string
+          description: |
+            Dotted name, e.g. `login.success`, `login.failed`,
+            `two_step.passkey_added`, `device.revoked`, `vault.restored`.
+            New names may appear; show unknown ones as they are.
+          example: login.success
+        ip: { type: string, description: 'Client IP, or `cli` for the server command line' }
+        user_agent: { type: string }
+        detail:
+          type: object
+          additionalProperties: true
+          description: Depends on the event, e.g. `name` (device, passkey, app password), `method` (sign-in method), `login` (the username tried).
+        created_at: { type: string, format: date-time }
+        user:
+          type: object
+          description: Administrators' list only.
+          required: [id, username]
+          properties:
+            id: { type: string, format: uuid }
+            username: { type: string, description: Empty if the user was deleted }
+
+    ActivityPage:
+      type: object
+      required: [events, next]
+      properties:
+        events: { type: array, items: { $ref: "#/components/schemas/ActivityEvent" } }
+        next:
+          type: [integer, "null"]
+          description: Pass as `before` for older events; null on the last page.
 
     PendingSignIn:
       type: object
@@ -2368,6 +2464,9 @@ components:
         | `passkey_failed` | 401 | | |
         | `too_many_passkeys` | 400 | | `max` |
         | `invalid_passkey_name` | 400 | `name` | `max` |
+        | `unknown_user` | 400 | `user` | |
+        | `invalid_category` | 400 | `category` | |
+        | `invalid_page` | 400 | | |
         | `wrong_two_factor_code` | 400 | | |
         | `two_factor_setup_expired` | 400 | | |
         | `thumbnail_pending` | 404 | | |
@@ -2442,6 +2541,9 @@ components:
         - passkey_failed
         - too_many_passkeys
         - invalid_passkey_name
+        - unknown_user
+        - invalid_category
+        - invalid_page
         - wrong_two_factor_code
         - two_factor_setup_expired
         - vault_forbidden

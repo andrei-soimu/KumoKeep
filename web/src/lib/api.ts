@@ -38,6 +38,33 @@ export type TwoStepStatus = {
 	recovery_codes_left: number;
 };
 
+/** Groups of activity events, for filtering. */
+export type ActivityCategory = 'sign_in' | 'two_step' | 'devices' | 'sharing' | 'vault' | 'accounts' | 'problems';
+
+/** One audit-log event. `detail` depends on the event (a device or passkey name, a sign-in method...). */
+export type ActivityEvent = {
+	id: number;
+	event: string;
+	ip: string;
+	user_agent: string;
+	detail: Record<string, unknown>;
+	created_at: string;
+	/** Administrators' list only: who it was about; absent for sign-ins with an unknown username. */
+	user?: { id: string; username: string };
+};
+
+/** A page of activity, newest first; pass `next` as `before` for the following page. */
+export type ActivityPage = { events: ActivityEvent[]; next: number | null };
+
+export type ActivityQuery = { category?: ActivityCategory | ''; before?: number; limit?: number; user?: string };
+
+const activityQuery = (q: ActivityQuery) => {
+	const p = new URLSearchParams();
+	for (const [k, v] of Object.entries(q)) if (v) p.set(k, String(v));
+	const s = p.toString();
+	return s ? `?${s}` : '';
+};
+
 /** A new authenticator secret waiting for its first code. */
 export type TotpSetup = {
 	/** Base32 key, for typing into an authenticator app. */
@@ -124,6 +151,9 @@ export type ErrorCode =
 	| 'passkey_failed'
 	| 'too_many_passkeys'
 	| 'invalid_passkey_name'
+	| 'unknown_user'
+	| 'invalid_category'
+	| 'invalid_page'
 	| 'passkey_cancelled' // client-side: the browser's passkey prompt was closed
 	| 'passkey_unsupported' // client-side: this browser can't use passkeys
 	| 'network' // client-side: the server couldn't be reached
@@ -418,6 +448,10 @@ export const api = {
 		recoveryCodes: (password: string) =>
 			request<{ recovery_codes: string[] }>('POST', '/account/two-step/recovery-codes', { password })
 	},
+	/** The signed-in user's own security events. */
+	myActivity: (q: Omit<ActivityQuery, 'user'> = {}) => request<ActivityPage>('GET', `/account/activity${activityQuery(q)}`),
+	/** Everyone's (administrators only); `user` is a username. */
+	adminActivity: (q: ActivityQuery = {}) => request<ActivityPage>('GET', `/admin/activity${activityQuery(q)}`),
 	logout: () => request<void>('POST', '/auth/logout'),
 	authorizeDevice: (req: DeviceAuthorization) =>
 		request<{ redirect_url: string }>('POST', '/devices/authorize', req),

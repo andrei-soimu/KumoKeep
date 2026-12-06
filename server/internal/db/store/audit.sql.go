@@ -11,14 +11,15 @@ import (
 )
 
 const insertAuditEvent = `-- name: InsertAuditEvent :exec
-INSERT INTO audit_log (user_id, event, ip, detail, created_at)
-VALUES (?, ?, ?, ?, ?)
+INSERT INTO audit_log (user_id, event, ip, user_agent, detail, created_at)
+VALUES (?, ?, ?, ?, ?, ?)
 `
 
 type InsertAuditEventParams struct {
 	UserID    sql.NullString
 	Event     string
 	IP        string
+	UserAgent string
 	Detail    string
 	CreatedAt int64
 }
@@ -28,6 +29,7 @@ func (q *Queries) InsertAuditEvent(ctx context.Context, arg InsertAuditEventPara
 		arg.UserID,
 		arg.Event,
 		arg.IP,
+		arg.UserAgent,
 		arg.Detail,
 		arg.CreatedAt,
 	)

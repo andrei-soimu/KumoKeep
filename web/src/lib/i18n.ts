@@ -117,6 +117,9 @@ const errorMessages: Record<ErrorCode, (p: ErrorParams) => string> = {
 	passkey_failed: () => m.error_passkey_failed(),
 	too_many_passkeys: (p) => m.error_too_many_passkeys({ max: n(p.max, 20) }),
 	invalid_passkey_name: (p) => m.error_invalid_passkey_name({ max: n(p.max, 64) }),
+	unknown_user: () => m.error_unknown_user(),
+	invalid_category: () => m.error_bad_request(),
+	invalid_page: () => m.error_bad_request(),
 	passkey_cancelled: () => m.error_passkey_cancelled(),
 	passkey_unsupported: () => m.error_passkey_unsupported(),
 	network: () => m.error_network(),
@@ -143,6 +146,11 @@ export function photoDate(takenAt: string): { date: Date; timeZone?: string } {
 /** A date like "29 Nov 2026" / "29 nov 2026". */
 export function formatDate(iso: string, locale: Locale = getLocale()): string {
 	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium' }).format(new Date(iso));
+}
+
+/** A date and time like "29 Nov 2026, 14:05". */
+export function formatDateTime(iso: string, locale: Locale = getLocale()): string {
+	return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(iso));
 }
 
 /** A relative time like "3 hours ago" / "3 ore fa". */
