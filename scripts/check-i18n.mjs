@@ -70,6 +70,40 @@ for (const group of GROUPS) {
 	console.log(`✔ ${group.name}: ${Object.keys(base).length} messages × ${present.length} languages`);
 }
 
+// The web app's guide (/help) is Markdown per language: every language has
+// one, with as many sections and {origin} placeholders as English, and its
+// links to sections ("](#id)") go to one of its own headings (ids as
+// renderHelp in web/src/lib/markdown.ts makes them).
+const slug = (t) =>
+	t
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-|-$/g, '');
+const guide = (l) => `web/src/lib/help/${l}.md`;
+const shape = (text) => ({
+	sections: [...text.matchAll(/^## (.+)$/gm)].map((m) => slug(m[1])),
+	origins: (text.match(/\{origin\}/g) ?? []).length,
+	anchors: [...text.matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1])
+});
+if (existsSync(join(root, guide(BASE)))) {
+	const base = shape(readFileSync(join(root, guide(BASE)), 'utf8'));
+	for (const l of LOCALES) {
+		if (!existsSync(join(root, guide(l)))) {
+			errors.push(`help: missing ${guide(l)}`);
+			continue;
+		}
+		const g = shape(readFileSync(join(root, guide(l)), 'utf8'));
+		if (g.sections.length !== base.sections.length) {
+			errors.push(`${guide(l)}: ${g.sections.length} sections, English has ${base.sections.length}`);
+		}
+		if (g.origins !== base.origins) errors.push(`${guide(l)}: {origin} ${g.origins} times, English ${base.origins}`);
+		for (const a of g.anchors) if (!g.sections.includes(a)) errors.push(`${guide(l)}: link to missing section #${a}`);
+	}
+	console.log(`✔ help: ${base.sections.length} sections × ${LOCALES.length} languages`);
+}
+
 if (errors.length) {
 	console.error(`\n${errors.length} problem(s):`);
 	for (const e of errors) console.error(`  ✘ ${e}`);

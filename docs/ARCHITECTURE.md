@@ -345,6 +345,12 @@ The inlang plugin is installed from npm (pinned in `package-lock.json`) and
 loaded from `node_modules`, not from the CDN URL the docs suggest, so builds
 never execute code fetched at build time.
 
+The web app's guide (`/help`, how to use the web, desktop and mobile apps
+and the password vault) is longer prose, so it's Markdown per language,
+`web/src/lib/help/{en,it}.md`, rendered without raw HTML, with `{origin}`
+for the server's address. The key check also compares the guides: the same
+number of sections and placeholders, and links only to their own sections.
+
 Each client has its own catalog in its platform's native format. Sharing one
 catalog across Svelte, Go and Flutter would need conversion tooling that isn't
 worth it at this size; the CI key check keeps them consistent.

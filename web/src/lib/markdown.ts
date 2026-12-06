@@ -108,3 +108,32 @@ export function stripFrontMatter(text: string): string {
 	const m = /^﻿?---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/.exec(text);
 	return m ? text.slice(m[0].length) : text;
 }
+
+// The in-app guide (src/lib/help/<locale>.md): headings get ids, so the
+// table of contents and links between sections work.
+const helpMd = new MarkdownIt({ html: false, linkify: false });
+
+/** "Desktop app (Linux)" → "desktop-app-linux". */
+export function slug(text: string): string {
+	return text
+		.normalize('NFD')
+		.replace(/[\u0300-\u036f]/g, '')
+		.toLowerCase()
+		.replace(/[^a-z0-9]+/g, '-')
+		.replace(/^-|-$/g, '');
+}
+
+/** Renders the guide; sections are its "##" headings. */
+export function renderHelp(markdown: string): { html: string; sections: { id: string; title: string }[] } {
+	const tokens = helpMd.parse(markdown, {});
+	const sections: { id: string; title: string }[] = [];
+	tokens.forEach((t, i) => {
+		if (t.type === 'heading_open' && t.tag === 'h2') {
+			const title = tokens[i + 1]?.content ?? '';
+			const id = slug(title);
+			t.attrSet('id', id);
+			sections.push({ id, title });
+		}
+	});
+	return { html: helpMd.renderer.render(tokens, helpMd.options, {}), sections };
+}

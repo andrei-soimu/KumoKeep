@@ -89,6 +89,10 @@
 					{m.nav_activity()}
 				</a>
 			{/if}
+			<a class="nav-item link" href="/help" aria-current={current('/help')}>
+				<Icon name="info" />
+				{m.nav_help()}
+			</a>
 		</nav>
 
 		<div class="bottom">
