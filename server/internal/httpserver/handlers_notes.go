@@ -24,6 +24,30 @@ type noteDTO struct {
 	MtimeMs  int64     `json:"mtime_ms"`
 	Version  int64     `json:"version"`
 	Match    []segment `json:"match,omitempty"`
+	// Links: the note's links that point to a note, when it was read or
+	// saved (not in lists).
+	Links *[]linkDTO `json:"links,omitempty"`
+}
+
+type linkDTO struct {
+	Key   string `json:"key"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// withLinks adds the resolved links in content to a note read or saved.
+func (s *Server) withLinks(r *http.Request, n notes.Note, content []byte) (noteDTO, error) {
+	dto := toNoteDTO(n)
+	links, err := s.notes.Links(r.Context(), currentUser(r), n.Path, content)
+	if err != nil {
+		return dto, err
+	}
+	out := make([]linkDTO, len(links))
+	for i, l := range links {
+		out[i] = linkDTO{Key: l.Key, ID: l.Note.ID, Title: l.Note.Title}
+	}
+	dto.Links = &out
+	return dto, nil
 }
 
 type segment struct {
@@ -147,8 +171,22 @@ func (s *Server) handleGetNote(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	dto, err := s.withLinks(r, n, content)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	from, err := s.notes.LinkedFrom(r.Context(), currentUser(r), n)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
+	linkedFrom := make([]noteDTO, len(from))
+	for i, f := range from {
+		linkedFrom[i] = toNoteDTO(f)
+	}
 	w.Header().Set("ETag", etag(n.Version))
-	writeJSON(w, http.StatusOK, map[string]any{"note": toNoteDTO(n), "content": string(content)})
+	writeJSON(w, http.StatusOK, map[string]any{"note": dto, "content": string(content), "linked_from": linkedFrom})
 }
 
 var errVersionRequired = &apperr.Error{Code: "bad_request", Field: "If-Match",
@@ -185,8 +223,13 @@ func (s *Server) handleSaveNote(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	dto, err := s.withLinks(r, n, content)
+	if err != nil {
+		s.fail(w, r, err)
+		return
+	}
 	w.Header().Set("ETag", etag(n.Version))
-	writeJSON(w, http.StatusOK, toNoteDTO(n))
+	writeJSON(w, http.StatusOK, dto)
 }
 
 // handleNoteAttachment serves an image a note links to, for the preview.

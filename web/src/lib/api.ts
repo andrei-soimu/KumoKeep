@@ -268,6 +268,8 @@ export type Note = {
 	version: number;
 	/** Search results only: the matching text, hits marked. */
 	match?: { text: string; hit?: boolean }[];
+	/** Read or saved notes only: its links that point to a note (see lib/notelinks.ts). */
+	links?: { key: string; id: string; title: string }[];
 };
 
 /** A photo or video under /Photos. */
@@ -517,7 +519,8 @@ export const api = {
 		create: (title: string, notebook = '', content = '') =>
 			request<Note>('POST', '/notes', { title, notebook, content }),
 		createNotebook: (path: string) => request<{ path: string }>('POST', '/notes/notebooks', { path }),
-		get: (id: string) => request<{ note: Note; content: string }>('GET', `/notes/${enc(id)}`),
+		get: (id: string) =>
+			request<{ note: Note; content: string; linked_from: Note[] }>('GET', `/notes/${enc(id)}`),
 		/** Saves the Markdown if the note is still at version; else version_conflict. */
 		save: async (id: string, content: string, version: number): Promise<Note> => {
 			let res: Response;

@@ -8,6 +8,7 @@ import 'package:flutter/foundation.dart';
 import '../api/client.dart';
 import '../api/notes_api.dart';
 import 'attachments.dart';
+import 'links.dart';
 
 /// A note on the phone: its text is in a file of its own, the rest here.
 class LocalNote {
@@ -18,6 +19,7 @@ class LocalNote {
     required this.title,
     this.ext = '.md',
     this.titleEditable = true,
+    this.stem,
     this.tags = const [],
     this.snippet = '',
     required this.mtime,
@@ -37,6 +39,10 @@ class LocalNote {
   /// False when the title comes from front matter rather than the file
   /// name, so renaming the file wouldn't change it.
   bool titleEditable;
+
+  /// The file name without extension, as the server has it, when the title
+  /// comes from front matter (else the file is named after the title).
+  String? stem;
   List<String> tags;
   String snippet;
   DateTime mtime;
@@ -55,6 +61,9 @@ class LocalNote {
 
   bool get pending => id == null || dirty || renamed || deleted;
 
+  /// The file's path under Notes: "Work/Plan.md".
+  String get path => '${notebook.isEmpty ? '' : '$notebook/'}${titleEditable ? title : (stem ?? title)}$ext';
+
   Map<String, dynamic> toJson() => {
         'key': key,
         'id': id,
@@ -62,6 +71,7 @@ class LocalNote {
         'title': title,
         'ext': ext,
         'title_editable': titleEditable,
+        if (stem != null) 'stem': stem,
         'tags': tags,
         'snippet': snippet,
         'mtime_ms': mtime.millisecondsSinceEpoch,
@@ -78,6 +88,7 @@ class LocalNote {
         title: j['title'] as String? ?? '',
         ext: j['ext'] as String? ?? '.md',
         titleEditable: j['title_editable'] as bool? ?? true,
+        stem: j['stem'] as String?,
         tags: [for (final t in (j['tags'] as List? ?? const [])) t as String],
         snippet: j['snippet'] as String? ?? '',
         mtime: DateTime.fromMillisecondsSinceEpoch((j['mtime_ms'] as num?)?.toInt() ?? 0),
@@ -159,6 +170,51 @@ class NotesStore extends ChangeNotifier {
   List<String> get notebooks {
     final s = {..._serverNotebooks, for (final n in _notes.values) if (!n.deleted && n.notebook.isNotEmpty) n.notebook};
     return s.toList()..sort((a, b) => a.toLowerCase().compareTo(b.toLowerCase()));
+  }
+
+  // ---- Links between notes (links.dart) ------------------------------------
+
+  List<LinkTarget<LocalNote>> get _targets =>
+      [for (final n in notes) LinkTarget(n, path: n.path, notebook: n.notebook, title: n.title)];
+
+  /// The note a link key finds from a note in [notebook]; null if there's
+  /// none (yet).
+  LocalNote? linkedNote(String key, String notebook) => resolveLink(key, notebook, _targets)?.note;
+
+  /// What to write between [[ ]] in a note in [notebook] to link to [to].
+  String wikiTargetFor(LocalNote to, String notebook) {
+    final all = _targets;
+    final t = all.firstWhere((x) => identical(x.note, to));
+    return wikiTarget(t, notebook, all);
+  }
+
+  /// The link keys in each note, kept while its text and path stay the same.
+  final Map<String, (String, String, List<String>)> _keys = {};
+
+  List<String> _linkKeysOf(LocalNote n) {
+    final text = this.text(n.key), path = n.path;
+    final cached = _keys[n.key];
+    if (cached != null && identical(cached.$1, text) && cached.$2 == path) return cached.$3;
+    final keys = linkKeys(stripFrontMatterText(text), path);
+    _keys[n.key] = (text, path, keys);
+    return keys;
+  }
+
+  /// The notes that link to [target], newest first.
+  List<LocalNote> linkedFrom(LocalNote target) {
+    final all = _targets;
+    return [
+      for (final n in notes)
+        if (!identical(n, target) &&
+            _linkKeysOf(n).any((k) => identical(resolveLink(k, n.notebook, all)?.note, target)))
+          n
+    ];
+  }
+
+  /// The text after front matter.
+  static String stripFrontMatterText(String text) {
+    final m = RegExp(r'^\uFEFF?---[ \t]*\r?\n[\s\S]*?\r?\n(?:---|\.\.\.)[ \t]*(?:\r?\n|$)').firstMatch(text);
+    return m == null ? text : text.substring(m.end);
   }
 
   /// Notes with changes not on the server yet.
@@ -327,6 +383,11 @@ class NotesStore extends ChangeNotifier {
       return l.split('|').map((c) => c.trim()).where((c) => c.isNotEmpty).join(' ');
     }).join('\n');
     t = t.replaceAll(RegExp(r'^\s*(#{1,6}|>|[-*+]|\d+\.)\s+(\[[ xX]\]\s+)?', multiLine: true), '');
+    // [[Plan|the plan]] reads "the plan"; ![[embeds]] and images go; links
+    // read as their text.
+    t = t.replaceAllMapped(RegExp(r'(!?)\[\[(?:[^\[\]|\n]*\|)?([^\[\]|\n]*)\]\]'), (m) => m[1]!.isEmpty ? m[2]! : '');
+    t = t.replaceAll(RegExp(r'!\[[^\]]*\]\([^)]*\)'), '');
+    t = t.replaceAllMapped(RegExp(r'\[([^\]]*)\]\([^)]*\)'), (m) => m[1]!);
     t = t.replaceAll(RegExp(r'[*_`]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
     return t.length > 160 ? '${t.substring(0, 160)}…' : t;
   }
@@ -551,7 +612,8 @@ class NotesStore extends ChangeNotifier {
       ..ext = _ext(m.path)
       ..tags = m.tags
       ..snippet = m.snippet
-      ..titleEditable = _stem(m.path) == m.title;
+      ..titleEditable = _stem(m.path) == m.title
+      ..stem = _stem(m.path);
     if (!keepTitle) n.title = m.title;
   }
 

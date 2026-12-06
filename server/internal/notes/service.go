@@ -43,7 +43,7 @@ const (
 	maxListed         = 2000
 	// indexFormat changes when what the index stores changes; every user's
 	// index is then rebuilt on their next read.
-	indexFormat = 2 // 2: snippets read tables as text
+	indexFormat = 3 // 2: snippets read tables as text; 3: links between notes
 	maxHits     = 100
 )
 
@@ -286,6 +286,15 @@ func upsert(ctx context.Context, tx *sql.Tx, userID string, t pending) error {
 	for _, tag := range t.p.Tags {
 		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO note_tags (node_id, user_id, tag) VALUES (?, ?, ?)`,
 			n.ID, userID, tag); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `DELETE FROM note_links WHERE node_id = ?`, n.ID); err != nil {
+		return err
+	}
+	for _, k := range linkKeys(t.p.Body, t.rel) {
+		if _, err := tx.ExecContext(ctx, `INSERT OR IGNORE INTO note_links (node_id, user_id, target) VALUES (?, ?, ?)`,
+			n.ID, userID, k); err != nil {
 			return err
 		}
 	}

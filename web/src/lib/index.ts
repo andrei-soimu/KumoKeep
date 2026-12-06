@@ -1,6 +1,7 @@
 export * from './api';
 export * from './i18n';
 export { renderNote } from './markdown';
+export { newNoteFor, wikiTarget } from './notelinks';
 export * from './vaultcrypto';
 export * from './passkeys';
 export * from './activity';

@@ -467,6 +467,33 @@ into translated messages:
   the client puts `![alt](link)` in the text and saves the note as usual,
   so the server never edits a note behind the editor's back. The link is
   plain relative Markdown, so the image shows in any editor too.
+- **Links between notes:** a wiki link, `[[Plan]]`, `[[Plan|the plan]]`,
+  `[[Plan#Goals]]` or `[[Work/Plan]]`, or a relative Markdown link to the
+  file, `[the plan](Plan.md)`, so links work in other editors too (the
+  `![[…]]` embeds of some editors are images, not links). Every client
+  reduces a link to a key and resolves keys by the same rules
+  (`internal/notes/links.go`, `web/src/lib/notelinks.ts`,
+  `mobile/lib/notes/links.dart`, checked against shared vectors in
+  `internal/notes/testdata/link_keys.json`):
+  - `path:work/plan`: wiki links with a `/` and Markdown links, from the
+    top of Notes (Markdown links relative to the linking note unless they
+    start with `/`), lower case, without the extension. Links that climb
+    out of Notes point nowhere.
+  - `name:plan`: other wiki links; the note whose title or file name it is,
+    case ignored. With several, the one in the linking note's notebook,
+    else the one nearest the top, else the first by path.
+
+  The index keeps each note's keys (`note_links`), not the notes they found,
+  so a link to a note that doesn't exist yet starts working when it's made
+  and renames need no rewriting. Reading a note returns its resolved links
+  and the notes that link to it ("Linked from"), checked against the same
+  rules so a name that finds another note from elsewhere doesn't count.
+  Code blocks and code spans are left out. In the editors, typing `[[` (or
+  a button) opens a picker of notes that writes the shortest target that
+  finds the note (the title, else its path); text typed there with no
+  match, or finished with `]]`, links to a note that doesn't exist yet.
+  In the preview such links are marked, and following one makes the note:
+  in the linking note's notebook, or at the path the link gives.
 - Edited in the web app, the mobile app (offline-first, see
   [Notes in the mobile app](#notes-in-the-mobile-app)) and **any local
   editor** via the desktop client, which syncs `Notes/` to a local folder.
@@ -1069,7 +1096,7 @@ English and Italian, light and dark like the system.
   another app. Photo backup, below.
 - **Notes tab:** every note kept on the phone, so they can be read, searched
   and edited offline (see [Notes in the mobile app](#notes-in-the-mobile-app)).
-- **Later:** playing videos in the app, sharing links, links between notes.
+- **Later:** playing videos in the app, sharing links.
 - Passwords are handled by the official Bitwarden apps, not this app.
 - The API client is hand-written (`mobile/lib/api`), following
   `api/openapi.yaml`, like the desktop client's.
@@ -1093,6 +1120,10 @@ work from that copy, with or without a connection.
   shows them), images from other sites as links, and links to other sites
   opened in the browser. It's the `markdown` package's syntax tree drawn
   with Flutter widgets, so no HTML or web view is involved.
+- **Links** resolve on the phone from its copy, by the server's rules
+  (see [Notes](#notes)), so they work offline: the preview opens linked
+  notes, makes missing ones (the cursor starts in the text, the title
+  being the link's), and lists the notes that link to this one.
 - **Images** are added from the photo picker and uploaded at once, then
   linked at the cursor, so it needs a connection: a note made offline is
   synced first. The picker names files by media id, so those are named
@@ -1328,7 +1359,9 @@ Environment variables (a config file may be added later):
    - *Done:* images in notes: pasted, dropped or picked on the web, picked
      on the phone, saved in `attachments` next to the note (see
      [Notes](#notes)).
-   - *Later:* links between notes.
+   - *Done:* links between notes: wiki and relative Markdown links, a
+     picker, "Linked from", missing notes made from their links, on the web
+     and the phone (see [Notes](#notes)).
 5. **Photos:**
    - *Done:* job queue; index over `Photos/` with EXIF/ffprobe metadata;
      WebP thumbnails via `vipsthumbnail` (Go fallback) and video posters via

@@ -5,6 +5,8 @@ import 'package:markdown/markdown.dart' as md;
 import 'package:material_ui/material_ui.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import 'links.dart';
+
 /// The text after "---\n…\n---" front matter, if there is any (as the web
 /// app's stripFrontMatter).
 String stripFrontMatter(String text) {
@@ -13,9 +15,45 @@ String stripFrontMatter(String text) {
 }
 
 final _extensions = md.ExtensionSet(md.ExtensionSet.gitHubFlavored.blockSyntaxes, [
+  _WikiLinkSyntax(),
   md.StrikethroughSyntax(),
   md.AutolinkExtensionSyntax(),
 ]);
+
+/// [[Target]], [[Target|label]], [[Target#Heading]]: a link to another note,
+/// as an <a> with the target in "note-target". ![[embeds]] stay text.
+class _WikiLinkSyntax extends md.InlineSyntax {
+  _WikiLinkSyntax() : super(r'(?<!!)\[\[([^\[\]\n]+?)\]\]', startCharacter: 0x5b);
+
+  @override
+  bool onMatch(md.InlineParser parser, Match match) {
+    final inner = match[1]!;
+    final bar = inner.indexOf('|');
+    final target = bar < 0 ? inner : inner.substring(0, bar);
+    if (wikiKey(target).isEmpty) {
+      parser.addNode(md.Text(match[0]!));
+      return true;
+    }
+    var label = (bar < 0 ? target.split('#').first : inner.substring(bar + 1)).trim();
+    if (label.isEmpty) label = target.trim();
+    parser.addNode(md.Element('a', [md.Text(label)])..attributes['note-target'] = target);
+    return true;
+  }
+}
+
+/// How a note's preview handles links to other notes.
+class NoteLinks {
+  const NoteLinks({required this.path, required this.exists, required this.open});
+
+  /// The note's path under Notes, for relative links.
+  final String path;
+
+  /// Whether a link key finds a note.
+  final bool Function(String key) exists;
+
+  /// Opens the note a link finds, or makes it ([target] says where).
+  final void Function(String key, String target) open;
+}
 
 final _external = RegExp(r'^[a-z][a-z0-9+.-]*:', caseSensitive: false);
 
@@ -24,7 +62,13 @@ final _external = RegExp(r'^[a-z][a-z0-9+.-]*:', caseSensitive: false);
 /// attachments), and links to other sites open in the browser. Front matter
 /// is left out.
 class MarkdownView extends StatefulWidget {
-  const MarkdownView({super.key, required this.markdown, this.loadImage, this.openLink = _openExternally});
+  const MarkdownView({
+    super.key,
+    required this.markdown,
+    this.loadImage,
+    this.openLink = _openExternally,
+    this.noteLinks,
+  });
 
   final String markdown;
 
@@ -33,6 +77,9 @@ class MarkdownView extends StatefulWidget {
 
   /// Opens a link to another site.
   final void Function(Uri) openLink;
+
+  /// Links to other notes; without it they're plain text.
+  final NoteLinks? noteLinks;
 
   static void _openExternally(Uri uri) => launchUrl(uri, mode: LaunchMode.externalApplication);
 
@@ -292,7 +339,10 @@ class _MarkdownViewState extends State<MarkdownView> {
         case 'br':
           out.add(const TextSpan(text: '\n'));
         case 'a':
-          out.add(_link(n.attributes['href'] ?? '', _inline(kids, style)));
+          final target = n.attributes['note-target'];
+          out.add(target != null
+              ? _noteLink(wikiKey(target), target.split('#').first.trim(), _inline(kids, style))
+              : _link(n.attributes['href'] ?? '', _inline(kids, style)));
         case 'img':
           out.add(_image(n.attributes['src'] ?? '', n.attributes['alt'] ?? ''));
         default:
@@ -302,9 +352,14 @@ class _MarkdownViewState extends State<MarkdownView> {
     return out;
   }
 
-  /// Links to other sites open in the browser; others (to other notes, for
-  /// now) are just text.
+  /// Links to other sites open in the browser, links to notes open them;
+  /// others are just text.
   InlineSpan _link(String href, List<InlineSpan> children) {
+    final links = widget.noteLinks;
+    if (links != null) {
+      final to = hrefPath(href, links.path);
+      if (to.isNotEmpty) return _noteLink('path:${to.substring(1).toLowerCase()}', to, children);
+    }
     final uri = Uri.tryParse(href);
     final opens = uri != null && const {'http', 'https', 'mailto'}.contains(uri.scheme);
     if (!opens) return TextSpan(children: children);
@@ -313,6 +368,26 @@ class _MarkdownViewState extends State<MarkdownView> {
     return TextSpan(
       style: TextStyle(color: _c.primary, decoration: TextDecoration.underline, decorationColor: _c.primary),
       // Taps go to the span holding the text, not its parents.
+      children: [for (final c in children) _tappable(c, tap)],
+    );
+  }
+
+  /// A link to another note: tapping opens it. One to a note that doesn't
+  /// exist yet is dimmed with a dashed underline, and tapping makes it.
+  InlineSpan _noteLink(String key, String target, List<InlineSpan> children) {
+    final links = widget.noteLinks;
+    if (links == null || key.isEmpty) return TextSpan(children: children);
+    final exists = links.exists(key);
+    final tap = TapGestureRecognizer()..onTap = () => links.open(key, target);
+    _taps.add(tap);
+    final color = exists ? _c.primary : _c.onSurfaceVariant;
+    return TextSpan(
+      style: TextStyle(
+        color: color,
+        decoration: TextDecoration.underline,
+        decorationColor: color,
+        decorationStyle: exists ? TextDecorationStyle.solid : TextDecorationStyle.dashed,
+      ),
       children: [for (final c in children) _tappable(c, tap)],
     );
   }

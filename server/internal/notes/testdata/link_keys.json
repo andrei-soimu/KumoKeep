@@ -1,0 +1,31 @@
+{
+  "_comment": "Link keys every client must compute the same way: server/internal/notes/links.go, web/src/lib/notelinks.ts, mobile/lib/notes/links.dart. rel is the linking note's path under Notes.",
+  "wiki": [
+    ["Plan", "name:plan"],
+    [" Plan ", "name:plan"],
+    ["plan.md", "name:plan"],
+    ["Plan#Goals", "name:plan"],
+    ["Città", "name:città"],
+    ["Work/Plan", "path:work/plan"],
+    ["/Work/Plan.md", "path:work/plan"],
+    ["Work/./2026/../Plan", "path:work/plan"],
+    ["../Plan", "path:plan"],
+    ["#Heading", ""],
+    ["", ""],
+    ["/", ""]
+  ],
+  "href": [
+    ["Plan.md", "Work/Ideas.md", "path:work/plan"],
+    ["Budget%202026.md", "Work/Ideas.md", "path:work/budget 2026"],
+    ["../Home/Packing.md#list", "Work/Ideas.md", "path:home/packing"],
+    ["/Inbox.md", "Work/Ideas.md", "path:inbox"],
+    ["sub/Deep.MD?x=1", "Ideas.md", "path:sub/deep"],
+    ["../../escape.md", "Work/Ideas.md", ""],
+    ["../escape.md", "Ideas.md", ""],
+    ["https://example.com/a.md", "Ideas.md", ""],
+    ["//example.com/a.md", "Ideas.md", ""],
+    ["#plan", "Ideas.md", ""],
+    ["photo.png", "Ideas.md", ""],
+    ["mailto:a@b.md", "Ideas.md", ""]
+  ]
+}

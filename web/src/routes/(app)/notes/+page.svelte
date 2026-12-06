@@ -10,9 +10,11 @@
 		getLocale,
 		Icon,
 		m,
+		newNoteFor,
 		type Note,
 		renderNote,
-		type NotesOverview
+		type NotesOverview,
+		wikiTarget
 	} from '#lib';
 
 	// The URL holds what is shown: ?note=<id>&notebook=Work&tag=x&q=words
@@ -46,6 +48,16 @@
 	let editor: HTMLTextAreaElement | undefined = $state();
 	let saveTimer: ReturnType<typeof setTimeout> | undefined;
 	let saveRun: Promise<void> | null = null;
+
+	// Links between notes (lib/notelinks.ts): the open note's resolved links
+	// (key → note id) and the notes that link to it.
+	let links = $state<Record<string, string>>({});
+	let linkedFrom = $state<Note[]>([]);
+
+	function setLinks(note: Note, from?: Note[]) {
+		links = Object.fromEntries((note.links ?? []).map((l) => [l.key, l.id]));
+		if (from) linkedFrom = from;
+	}
 
 	const dirty = $derived(current !== null && text !== saved);
 	const status = $derived(saving ? m.notes_saving() : dirty ? m.notes_unsaved() : m.notes_saved());
@@ -143,6 +155,7 @@
 			current = res.note;
 			text = saved = res.content;
 			titleValue = res.note.title;
+			setLinks(res.note, res.linked_from);
 		} catch (err) {
 			current = null;
 			noteError = errorMessage(err);
@@ -153,6 +166,8 @@
 		await flush();
 		current = null;
 		text = saved = '';
+		links = {};
+		linkedFrom = [];
 	}
 
 	function onInput() {
@@ -175,6 +190,7 @@
 				const updated = await api.notes.save(note.id, snapshot, note.version);
 				if (current?.id === note.id) {
 					current = { ...updated };
+					setLinks(updated);
 					saved = snapshot;
 					noteError = '';
 				}
@@ -306,6 +322,7 @@
 		current = res.note;
 		text = saved = res.content;
 		titleValue = res.note.title;
+		setLinks(res.note, res.linked_from);
 		conflict = false;
 		loadList(true);
 	}
@@ -386,6 +403,8 @@
 			current = note;
 			text = saved = '';
 			titleValue = note.title;
+			links = {};
+			linkedFrom = [];
 			conflict = false;
 			noteError = '';
 			mode = 'write';
@@ -422,11 +441,14 @@
 				if (!current || dirty || saving) return;
 				try {
 					const res = await api.notes.get(current.id);
-					if (current?.id === res.note.id && res.note.version !== current.version && !dirty) {
+					if (current?.id !== res.note.id) return;
+					linkedFrom = res.linked_from; // other notes changed
+					if (res.note.version !== current.version && !dirty) {
 						current = res.note;
 						text = saved = res.content;
 						titleValue = res.note.title;
 					}
+					setLinks(res.note); // a linked note may have been made or renamed
 				} catch {
 					/* gone: the list shows it */
 				}
@@ -451,7 +473,141 @@
 	const notebookOptions = $derived(
 		[...(overview?.notebooks ?? []).map((n) => n.path)].sort((a, b) => collator.compare(a, b))
 	);
-	const preview = $derived(current && mode === 'preview' ? renderNote(text, current.id) : '');
+	const preview = $derived(
+		current && mode === 'preview'
+			? renderNote(text, { noteId: current.id, path: current.path, links, missingTitle: m.notes_link_missing() })
+			: ''
+	);
+
+	// Clicking a link to a note opens it; one to a note that doesn't exist
+	// yet makes it (in the linking note's notebook, or at the path written).
+	async function onPreviewClick(e: MouseEvent) {
+		const a = (e.target as HTMLElement).closest<HTMLAnchorElement>('a.note-link');
+		if (!a || !current) return;
+		const id = a.dataset.noteId;
+		if (id) {
+			if (e.ctrlKey || e.metaKey || e.shiftKey || e.button !== 0) return; // a new tab
+			e.preventDefault();
+			await setParams({ note: id, q: '' });
+			return;
+		}
+		e.preventDefault();
+		const { notebook: nb, title } = newNoteFor(a.dataset.noteTarget ?? '', current.notebook);
+		try {
+			await flush();
+			const note = await api.notes.create(title, nb);
+			mode = 'write';
+			loadList(true);
+			await setParams({ note: note.id, q: '' });
+		} catch (err) {
+			noteError = errorMessage(err);
+		}
+	}
+
+	function openLinked(e: MouseEvent, id: string) {
+		if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+		e.preventDefault();
+		setParams({ note: id, q: '' });
+	}
+
+	// The link picker: from the toolbar, or when "[[" is typed. It inserts
+	// [[Title]] (or [[Notebook/Title]] when the title would find another note).
+	let picker = $state<{ query: string; brackets: boolean; at: number; end: number; index: number } | null>(null);
+	let pickable = $state<Note[]>([]);
+	let pickerInput: HTMLInputElement | undefined = $state();
+	const pickerMatches = $derived.by(() => {
+		if (!picker || !current) return [];
+		const q = picker.query.trim().toLowerCase();
+		const id = current.id;
+		return pickable
+			.filter((n) => n.id !== id && (!q || `${n.title} ${n.notebook}`.toLowerCase().includes(q)))
+			.slice(0, 8);
+	});
+
+	async function openPicker(brackets: boolean) {
+		if (!current || conflict) return;
+		mode = 'write';
+		await tick();
+		const at = editor?.selectionStart ?? text.length;
+		picker = { query: '', brackets, at, end: brackets ? at : (editor?.selectionEnd ?? at), index: 0 };
+		await tick();
+		pickerInput?.focus();
+		try {
+			pickable = (await api.notes.list()).notes;
+		} catch (err) {
+			noteError = errorMessage(err);
+		}
+	}
+
+	/** Closes the picker; after a typed "[[", what was typed in it stays. */
+	function closePicker(refocus = true) {
+		const p = picker;
+		if (p?.brackets && p.query) {
+			void insertAtPicker(p.query, refocus);
+			return;
+		}
+		picker = null;
+		if (refocus && p && editor) {
+			editor.focus();
+			editor.setSelectionRange(p.at, p.end);
+		}
+	}
+
+	/** Puts insert where the picker was opened and closes it. */
+	async function insertAtPicker(insert: string, refocus = true) {
+		const p = picker;
+		if (!p) return;
+		text = text.slice(0, p.at) + insert + text.slice(p.end);
+		picker = null;
+		onInput();
+		if (!refocus) return;
+		await tick();
+		editor?.focus();
+		editor?.setSelectionRange(p.at + insert.length, p.at + insert.length);
+	}
+
+	/** Links to target, a note's title or path or one that doesn't exist yet. */
+	function linkTo(target: string) {
+		if (picker) void insertAtPicker(picker.brackets ? `${target}]]` : `[[${target}]]`);
+	}
+
+	function pickNote(n: Note) {
+		if (current) linkTo(wikiTarget(n, current.notebook, pickable));
+	}
+
+	/** Typing the closing "]]" finishes the link as typed. */
+	function onPickerInput() {
+		if (!picker) return;
+		picker.index = 0;
+		const end = picker.query.indexOf(']]');
+		if (end >= 0) linkTo(picker.query.slice(0, end));
+	}
+
+	function onPickerKey(e: KeyboardEvent) {
+		if (!picker) return;
+		if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+			e.preventDefault();
+			const n = pickerMatches.length;
+			if (n) picker.index = (picker.index + (e.key === 'ArrowDown' ? 1 : n - 1)) % n;
+		} else if (e.key === 'Enter') {
+			e.preventDefault();
+			const n = pickerMatches[Math.min(picker.index, pickerMatches.length - 1)];
+			if (n) pickNote(n);
+			else if (picker.query.trim()) linkTo(picker.query.trim());
+		} else if (e.key === 'Escape') {
+			e.preventDefault();
+			closePicker();
+		}
+	}
+
+	/** Typing "[[" (not "![[") opens the picker. */
+	function onEditorInput() {
+		onInput();
+		if (!editor) return;
+		const v = editor.value; // `text` may not have caught up yet
+		const at = editor.selectionStart;
+		if (v.slice(at - 2, at) === '[[' && v[at - 3] !== '!' && v[at - 3] !== '[') openPicker(true);
+	}
 	const when = (ms: number) => formatRelative(new Date(ms).toISOString());
 </script>
 
@@ -591,7 +747,10 @@
 			<div class="toolbar">
 				<div class="seg" role="group">
 					<button type="button" class:on={mode === 'write'} aria-pressed={mode === 'write'} onclick={() => (mode = 'write')}>{m.notes_write()}</button>
-					<button type="button" class:on={mode === 'preview'} aria-pressed={mode === 'preview'} onclick={() => (mode = 'preview')}>{m.notes_preview()}</button>
+					<button type="button" class:on={mode === 'preview'} aria-pressed={mode === 'preview'} onclick={() => {
+							mode = 'preview';
+							save();
+						}}>{m.notes_preview()}</button>
 				</div>
 				<label class="nb-select">
 					<span class="sr-only">{m.notes_notebook_label()}</span>
@@ -604,35 +763,47 @@
 				{#if current.tags.length}
 					<span class="note-tags">{#each current.tags as t (t)}<span>#{t}</span>{/each}</span>
 				{/if}
-				<span class="spacer"></span>
-				{#if addingImages}<span class="status pending" role="status">{m.notes_image_adding()}</span>{/if}
-				<button
-					type="button"
-					class="icon-btn"
-					title={m.notes_add_image()}
-					aria-label={m.notes_add_image()}
-					disabled={conflict}
-					onclick={() => {
-						mode = 'write';
-						imageInput?.click();
-					}}
-				>
-					<Icon name="photo" />
-				</button>
-				<input
-					bind:this={imageInput}
-					type="file"
-					accept={imageTypes.join(',')}
-					multiple
-					hidden
-					onchange={(e) => {
-						addImages(imageFiles(e.currentTarget.files));
-						e.currentTarget.value = '';
-					}}
-				/>
-				<button type="button" class="icon-btn danger" title={m.notes_delete()} aria-label={m.notes_delete()} onclick={deleteNote}>
-					<Icon name="trash" />
-				</button>
+				{#if addingImages}<span class="status pending adding" role="status">{m.notes_image_adding()}</span>{/if}
+				<span class="tools">
+					<button
+						type="button"
+						class="icon-btn"
+						title={m.notes_link_to()}
+						aria-label={m.notes_link_to()}
+						aria-expanded={picker !== null}
+						disabled={conflict}
+						onclick={() => (picker ? closePicker() : openPicker(false))}
+					>
+						<Icon name="link" />
+					</button>
+					<button
+						type="button"
+						class="icon-btn"
+						title={m.notes_add_image()}
+						aria-label={m.notes_add_image()}
+						disabled={conflict}
+						onclick={() => {
+							mode = 'write';
+							imageInput?.click();
+						}}
+					>
+						<Icon name="photo" />
+					</button>
+					<input
+						bind:this={imageInput}
+						type="file"
+						accept={imageTypes.join(',')}
+						multiple
+						hidden
+						onchange={(e) => {
+							addImages(imageFiles(e.currentTarget.files));
+							e.currentTarget.value = '';
+						}}
+					/>
+					<button type="button" class="icon-btn danger" title={m.notes_delete()} aria-label={m.notes_delete()} onclick={deleteNote}>
+						<Icon name="trash" />
+					</button>
+				</span>
 			</div>
 			{#if conflict}
 				<div class="conflict" role="alert">
@@ -647,7 +818,7 @@
 				<textarea
 					bind:this={editor}
 					bind:value={text}
-					oninput={onInput}
+					oninput={onEditorInput}
 					onblur={() => save()}
 					onpaste={onPaste}
 					ondrop={onDrop}
@@ -656,9 +827,59 @@
 				></textarea>
 			{:else}
 				<!-- Rendered with raw HTML disabled; see lib/markdown.ts. -->
-				<article class="markdown">
+				<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions (links inside handle keys) -->
+				<article class="markdown" onclick={onPreviewClick}>
 					{#if text.trim()}{@html preview}{:else}<p class="muted">{m.notes_preview_empty()}</p>{/if}
 				</article>
+			{/if}
+			{#if picker}
+				<div
+					class="link-picker"
+					role="dialog"
+					aria-label={m.notes_link_to()}
+					onfocusout={(e) => {
+						if (!(e.currentTarget as HTMLElement).contains(e.relatedTarget as Node)) closePicker(false);
+					}}
+				>
+					<input
+						bind:this={pickerInput}
+						class="input small"
+						type="search"
+						bind:value={picker.query}
+						oninput={onPickerInput}
+						onkeydown={onPickerKey}
+						placeholder={m.notes_link_search()}
+						aria-label={m.notes_link_search()}
+					/>
+					<ul role="listbox" aria-label={m.notes_link_to()}>
+						{#each pickerMatches as n, i (n.id)}
+							<li role="option" aria-selected={i === picker.index}>
+								<button type="button" class:on={i === picker.index} onmousedown={(e) => e.preventDefault()} onclick={() => pickNote(n)}>
+									<span class="pick-title">{n.title}</span>
+									<span class="pick-nb">{n.notebook || m.notes_top()}</span>
+								</button>
+							</li>
+						{:else}
+							{#if picker.query.trim()}
+								<li role="option" aria-selected="true">
+									<button type="button" class="on" onmousedown={(e) => e.preventDefault()} onclick={() => picker && linkTo(picker.query.trim())}>
+										<span class="pick-title">{m.notes_link_new({ title: picker.query.trim() })}</span>
+									</button>
+								</li>
+							{:else}
+								<li class="pick-none">{m.notes_link_none()}</li>
+							{/if}
+						{/each}
+					</ul>
+				</div>
+			{/if}
+			{#if linkedFrom.length}
+				<footer class="linked-from">
+					<span>{m.notes_linked_from()}</span>
+					{#each linkedFrom as n (n.id)}
+						<a href="?note={encodeURIComponent(n.id)}" onclick={(e) => openLinked(e, n.id)}><Icon name="note" size={14} />{n.title}</a>
+					{/each}
+				</footer>
 			{/if}
 		{:else if noteError}
 			<p class="error" role="alert">{noteError}</p>
@@ -899,6 +1120,87 @@
 		flex-direction: column;
 		min-width: 0;
 		min-height: 0;
+		position: relative;
+	}
+	.markdown :global(a.note-link.missing) {
+		color: var(--muted);
+		text-decoration-style: dashed;
+	}
+	.link-picker {
+		position: absolute;
+		top: 96px;
+		right: 20px;
+		z-index: 5;
+		width: min(340px, calc(100% - 40px));
+		background: var(--raised);
+		border: 1px solid var(--line-strong);
+		border-radius: var(--radius);
+		box-shadow: 0 12px 32px rgb(0 0 0 / 0.35);
+		padding: 8px;
+	}
+	.link-picker .input {
+		width: 100%;
+	}
+	.link-picker ul {
+		list-style: none;
+		margin: 6px 0 0;
+		padding: 0;
+		max-height: 280px;
+		overflow-y: auto;
+	}
+	.link-picker button {
+		display: flex;
+		width: 100%;
+		gap: 10px;
+		justify-content: space-between;
+		align-items: baseline;
+		padding: 7px 8px;
+		border: 0;
+		border-radius: calc(var(--radius) - 2px);
+		background: none;
+		color: var(--text);
+		font: inherit;
+		text-align: left;
+		cursor: pointer;
+	}
+	.link-picker button:hover,
+	.link-picker button.on {
+		background: var(--selected);
+	}
+	.pick-title {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+	.pick-nb,
+	.pick-none {
+		color: var(--faint);
+		font-size: 12px;
+		white-space: nowrap;
+	}
+	.pick-none {
+		padding: 7px 8px;
+	}
+	.linked-from {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px 14px;
+		padding: 10px 20px;
+		border-top: 1px solid var(--line);
+		font-size: 13px;
+		color: var(--faint);
+	}
+	.linked-from a {
+		display: inline-flex;
+		align-items: center;
+		gap: 5px;
+		color: var(--text-2);
+		text-decoration: none;
+	}
+	.linked-from a:hover {
+		color: var(--text);
+		text-decoration: underline;
 	}
 	.note-head {
 		display: flex;
@@ -971,10 +1273,14 @@
 		align-items: center;
 		gap: 6px;
 		color: var(--muted);
+		min-width: 0;
+		flex: 0 1 auto;
 	}
 	.nb-select .select {
 		width: auto;
+		min-width: 90px;
 		max-width: 220px;
+		flex: 1 1 auto;
 	}
 	.note-tags {
 		display: flex;
@@ -982,8 +1288,18 @@
 		font-size: 12px;
 		color: var(--muted);
 	}
-	.spacer {
-		flex: 1;
+	/* Kept together, on the right of whichever line they end up on. */
+	.tools {
+		display: inline-flex;
+		align-items: center;
+		gap: 2px;
+		margin-left: auto;
+	}
+	.adding {
+		margin-left: auto;
+	}
+	.adding + .tools {
+		margin-left: 0;
 	}
 	.icon-btn.danger:hover {
 		color: var(--danger);

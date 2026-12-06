@@ -279,3 +279,58 @@ func TestNoteAddAttachment(t *testing.T) {
 		t.Errorf("overview lists attachments: %s", b)
 	}
 }
+
+func TestNoteLinks(t *testing.T) {
+	e := newTestEnv(t)
+	e.loginAs(t, "alice")
+	create := func(notebook, title, content string) noteDTO {
+		t.Helper()
+		return decodeJSONBody[noteDTO](t, e.do(t, "POST", "/api/v1/notes",
+			`{"notebook":"`+notebook+`","title":"`+title+`","content":"`+content+`"}`, nil))
+	}
+	type got struct {
+		Note       noteDTO   `json:"note"`
+		LinkedFrom []noteDTO `json:"linked_from"`
+	}
+	get := func(id string) got {
+		t.Helper()
+		return decodeJSONBody[got](t, e.do(t, "GET", "/api/v1/notes/"+id, "", nil))
+	}
+	topPlan := create("", "Plan", "Top plan")
+	workPlan := create("Work", "Plan", "Work plan")
+	ideas := create("Work", "Ideas", `See [[Plan]] and [inbox](../Inbox.md), [[Nowhere]].`)
+
+	g := get(ideas.ID)
+	if g.Note.Links == nil || len(*g.Note.Links) != 1 || (*g.Note.Links)[0] != (linkDTO{Key: "name:plan", ID: workPlan.ID, Title: "Plan"}) {
+		t.Fatalf("links: %+v", g.Note.Links)
+	}
+	// The same notebook's Plan is linked; the top one isn't.
+	if f := get(workPlan.ID).LinkedFrom; len(f) != 1 || f[0].ID != ideas.ID {
+		t.Fatalf("work plan linked from %+v", f)
+	}
+	if f := get(topPlan.ID).LinkedFrom; len(f) != 0 {
+		t.Fatalf("top plan linked from %+v", f)
+	}
+	// A link to a note that doesn't exist yet works once it does.
+	inbox := create("", "Inbox", "")
+	if l := *get(ideas.ID).Note.Links; len(l) != 2 || l[1].ID != inbox.ID || l[1].Key != "path:inbox" {
+		t.Fatalf("after creating Inbox: %+v", l)
+	}
+	if f := get(inbox.ID).LinkedFrom; len(f) != 1 || f[0].ID != ideas.ID {
+		t.Fatalf("inbox linked from %+v", f)
+	}
+	// Saving returns the new links.
+	r := e.do(t, "PUT", "/api/v1/notes/"+ideas.ID+"/content", "Now [[/Plan]] only",
+		map[string]string{"Content-Type": "text/markdown", "If-Match": etag(g.Note.Version)})
+	saved := decodeJSONBody[noteDTO](t, r)
+	if saved.Links == nil || len(*saved.Links) != 1 || (*saved.Links)[0].ID != topPlan.ID {
+		t.Fatalf("saved links: %+v", saved.Links)
+	}
+	if f := get(workPlan.ID).LinkedFrom; len(f) != 0 {
+		t.Fatalf("work plan still linked from %+v", f)
+	}
+	// Lists don't carry links.
+	if b, _ := io.ReadAll(e.do(t, "GET", "/api/v1/notes", "", nil).Body); strings.Contains(string(b), `"links"`) {
+		t.Errorf("list has links")
+	}
+}

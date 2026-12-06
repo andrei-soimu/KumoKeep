@@ -110,6 +110,7 @@ func tagList(v any) []string {
 var (
 	reImage    = regexp.MustCompile(`!\[[^\]]*\]\([^)]*\)`)
 	reLink     = regexp.MustCompile(`\[([^\]]*)\]\([^)]*\)`)
+	reWikiText = regexp.MustCompile(`(!?)\[\[(?:[^\[\]|\n]*\|)?([^\[\]|\n]*)\]\]`)
 	reEmphasis = regexp.MustCompile("[*_~`]+")
 	reLead     = regexp.MustCompile(`^\s*(#{1,6}\s+|>\s*|[-*+]\s+(\[[ xX]\]\s+)?|\d+[.)]\s+)`)
 	reSpace    = regexp.MustCompile(`\s+`)
@@ -158,6 +159,13 @@ func plainText(body string, code bool, limit int) string {
 			}
 			t = reLead.ReplaceAllString(t, "")
 			t = reImage.ReplaceAllString(t, "")
+			// [[Plan|the plan]] reads "the plan"; ![[photo.png]] embeds go.
+			t = reWikiText.ReplaceAllStringFunc(t, func(m string) string {
+				if strings.HasPrefix(m, "!") {
+					return ""
+				}
+				return reWikiText.FindStringSubmatch(m)[2]
+			})
 			t = reLink.ReplaceAllString(t, "$1")
 			t = reEmphasis.ReplaceAllString(t, "")
 		}

@@ -1196,10 +1196,14 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [note, content]
+                required: [note, content, linked_from]
                 properties:
                   note: { $ref: "#/components/schemas/Note" }
                   content: { type: string }
+                  linked_from:
+                    type: array
+                    description: The notes that link to this one, newest first.
+                    items: { $ref: "#/components/schemas/Note" }
         "400": { $ref: "#/components/responses/Error" }
         "404": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
@@ -2483,6 +2487,23 @@ components:
             properties:
               text: { type: string }
               hit: { type: boolean }
+        links:
+          type: array
+          description: |
+            When the note is read or saved (not in lists): its links that
+            point to a note. A link is `[[Plan]]`, `[[Plan|label]]`,
+            `[[Work/Plan#Heading]]` or a relative Markdown link to a `.md`
+            file, reduced to a key: `name:plan` (a title or file name, case
+            ignored; the linking note's notebook first, then the one nearest
+            the top) or `path:work/plan` (from the top of /Notes, without
+            the extension). Links not listed point to no note yet.
+          items:
+            type: object
+            required: [key, id, title]
+            properties:
+              key: { type: string, example: "name:plan" }
+              id: { type: string, format: uuid }
+              title: { type: string }
 
     Photo:
       type: object

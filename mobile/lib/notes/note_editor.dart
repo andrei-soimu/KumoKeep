@@ -8,13 +8,14 @@ import '../api/client.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../ui/format.dart';
 import 'notes_page.dart' show NotesSyncButton, confirmDeleteNote;
+import 'links.dart';
 import 'markdown_view.dart';
 import 'notes_store.dart';
 
 /// Edits a note's title and Markdown. Every change is kept on the phone at
 /// once and synced when typing pauses.
 class NoteEditor extends StatefulWidget {
-  const NoteEditor({super.key, required this.store, required this.noteKey, this.isNew = false});
+  const NoteEditor({super.key, required this.store, required this.noteKey, this.isNew = false, this.titled = false});
 
   final NotesStore store;
   final String noteKey;
@@ -22,6 +23,10 @@ class NoteEditor extends StatefulWidget {
   /// Just created: the title is selected, and an untouched note is dropped
   /// on leaving.
   final bool isNew;
+
+  /// A new note whose title is already right (made from a link): the cursor
+  /// starts in the text.
+  final bool titled;
 
   @override
   State<NoteEditor> createState() => _NoteEditorState();
@@ -45,7 +50,9 @@ class _NoteEditorState extends State<NoteEditor> {
   @override
   void initState() {
     super.initState();
-    if (widget.isNew) {
+    if (widget.isNew && widget.titled) {
+      _textFocus.requestFocus();
+    } else if (widget.isNew) {
       _titleFocus.requestFocus();
       _title.selection = TextSelection(baseOffset: 0, extentOffset: _title.text.length);
     }
@@ -95,6 +102,67 @@ class _NoteEditorState extends State<NoteEditor> {
   void _onTyping(String _) {
     _typing?.cancel();
     _typing = Timer(const Duration(milliseconds: 400), _saveText);
+    // Typing "[[" (not "![[") opens the note picker.
+    final v = _text.value;
+    final at = v.selection.baseOffset;
+    if (at >= 2 && v.text.substring(at - 2, at) == '[[' && (at < 3 || !'![' .contains(v.text[at - 3]))) {
+      _pickLink(brackets: true);
+    }
+  }
+
+  /// Picks a note and links to it at the cursor: [[Title]], or [[Notebook/Title]]
+  /// when the title would find another note.
+  Future<void> _pickLink({bool brackets = false}) async {
+    final n = _note;
+    if (n == null) return;
+    final query = ValueNotifier('');
+    // A note, or the text typed when it isn't one (yet).
+    final picked = await showModalBottomSheet<Object>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      builder: (_) => _NotePicker(store: widget.store, exclude: n.key, query: query),
+    );
+    if (!mounted) return;
+    final String insert;
+    if (picked is LocalNote) {
+      final target = widget.store.wikiTargetFor(picked, n.notebook);
+      insert = brackets ? '$target]]' : '[[$target]]';
+    } else if (picked is String) {
+      insert = brackets ? '$picked]]' : '[[$picked]]';
+    } else if (brackets && query.value.isNotEmpty) {
+      insert = query.value; // dismissed after a typed "[[": keep what was typed
+    } else {
+      return;
+    }
+    if (_preview) setState(() => _preview = false);
+    final v = _text.value;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: v.text.length);
+    final text = v.text.replaceRange(sel.start, sel.end, insert);
+    _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: sel.start + insert.length));
+    await _saveText();
+    _textFocus.requestFocus();
+  }
+
+  /// Opens the note a link finds, or makes it: in this note's notebook, or
+  /// at the path the link gives.
+  Future<void> _openLink(String key, String target) async {
+    final n = _note;
+    if (n == null) return;
+    await _saveText();
+    var to = widget.store.linkedNote(key, n.notebook);
+    var isNew = false;
+    if (to == null) {
+      final where = newNoteFor(target, n.notebook);
+      if (where.title.isEmpty) return;
+      to = await widget.store.create(where.notebook, where.title);
+      isNew = true;
+    }
+    if (!mounted) return;
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => NoteEditor(store: widget.store, noteKey: to!.key, isNew: isNew, titled: isNew),
+    ));
+    if (mounted) setState(() {}); // a note may have been made
   }
 
   Future<void> _saveText() async {
@@ -138,11 +206,59 @@ class _NoteEditorState extends State<NoteEditor> {
         ),
       );
     }
+    final n = _note;
     return SingleChildScrollView(
       padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
-      child: MarkdownView(
-        markdown: _text.text,
-        loadImage: id == null ? null : (src) => widget.store.attachments.get(id, src),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MarkdownView(
+            markdown: _text.text,
+            loadImage: id == null ? null : (src) => widget.store.attachments.get(id, src),
+            noteLinks: n == null
+                ? null
+                : NoteLinks(
+                    path: n.path,
+                    exists: (key) => widget.store.linkedNote(key, n.notebook) != null,
+                    open: _openLink,
+                  ),
+          ),
+          if (n != null) _linkedFrom(l, n),
+        ],
+      ),
+    );
+  }
+
+  /// The notes that link to this one.
+  Widget _linkedFrom(AppLocalizations l, LocalNote n) {
+    final from = widget.store.linkedFrom(n);
+    if (from.isEmpty) return const SizedBox.shrink();
+    final t = Theme.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Divider(),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(l.linkedFrom, style: t.textTheme.labelLarge?.copyWith(color: t.colorScheme.onSurfaceVariant)),
+          ),
+          Wrap(
+            spacing: 8,
+            runSpacing: 4,
+            children: [
+              for (final f in from)
+                ActionChip(
+                  avatar: const Icon(Icons.description_outlined, size: 18),
+                  label: Text(f.title),
+                  onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => NoteEditor(store: widget.store, noteKey: f.key),
+                  )),
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -244,6 +360,11 @@ class _NoteEditorState extends State<NoteEditor> {
               onPressed: _togglePreview,
             ),
             IconButton(
+              tooltip: l.linkToNote,
+              icon: const Icon(Icons.link),
+              onPressed: _pickLink,
+            ),
+            IconButton(
               tooltip: l.addImage,
               icon: const Icon(Icons.add_photo_alternate_outlined),
               onPressed: _addingImage ? null : _addImages,
@@ -306,6 +427,92 @@ class _NoteEditorState extends State<NoteEditor> {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// A searchable list of the other notes, to link to one.
+class _NotePicker extends StatefulWidget {
+  const _NotePicker({required this.store, required this.exclude, required this.query});
+
+  final NotesStore store;
+  final String exclude;
+
+  /// What is typed in the search box.
+  final ValueNotifier<String> query;
+
+  @override
+  State<_NotePicker> createState() => _NotePickerState();
+}
+
+class _NotePickerState extends State<_NotePicker> {
+  String _query = '';
+
+  @override
+  Widget build(BuildContext context) {
+    final l = AppLocalizations.of(context);
+    final notes = widget.store.search(_query).where((n) => n.key != widget.exclude).toList();
+    final typed = _query.trim();
+    return Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
+              child: TextField(
+                autofocus: true,
+                decoration: InputDecoration(
+                  hintText: l.findNote,
+                  prefixIcon: const Icon(Icons.search),
+                  border: const OutlineInputBorder(),
+                ),
+                onChanged: (v) {
+                  widget.query.value = v;
+                  // Typing the closing "]]" finishes the link as typed.
+                  final end = v.indexOf(']]');
+                  if (end >= 0) {
+                    Navigator.pop(context, v.substring(0, end));
+                  } else {
+                    setState(() => _query = v);
+                  }
+                },
+                onSubmitted: (_) {
+                  if (notes.isNotEmpty) {
+                    Navigator.pop(context, notes.first);
+                  } else if (typed.isNotEmpty) {
+                    Navigator.pop(context, typed);
+                  }
+                },
+              ),
+            ),
+            Flexible(
+              child: notes.isEmpty
+                  ? typed.isEmpty
+                      ? Padding(padding: const EdgeInsets.all(24), child: Text(l.noNotesFound))
+                      : ListTile(
+                          leading: const Icon(Icons.add_link),
+                          title: Text(l.linkToNew(typed), maxLines: 1, overflow: TextOverflow.ellipsis),
+                          onTap: () => Navigator.pop(context, typed),
+                        )
+                  : ListView(
+                      shrinkWrap: true,
+                      children: [
+                        for (final n in notes)
+                          ListTile(
+                            leading: const Icon(Icons.description_outlined),
+                            title: Text(n.title, maxLines: 1, overflow: TextOverflow.ellipsis),
+                            subtitle: n.notebook.isEmpty ? null : Text(n.notebook),
+                            onTap: () => Navigator.pop(context, n),
+                          ),
+                      ],
+                    ),
+            ),
+          ],
         ),
       ),
     );
