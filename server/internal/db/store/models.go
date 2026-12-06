@@ -110,6 +110,15 @@ type Job struct {
 	CreatedAt   int64
 }
 
+type LoginChallenge struct {
+	TokenHash []byte
+	UserID    sql.NullString
+	Purpose   string
+	Webauthn  sql.NullString
+	Attempts  int64
+	ExpiresAt int64
+}
+
 type Node struct {
 	ID        string
 	UserID    string
@@ -161,6 +170,16 @@ type NotesIndex struct {
 	Format int64
 }
 
+type Passkey struct {
+	ID           string
+	UserID       string
+	CredentialID []byte
+	Name         string
+	Credential   string
+	CreatedAt    int64
+	LastUsedAt   sql.NullInt64
+}
+
 type Photo struct {
 	NodeID       string
 	UserID       string
@@ -186,6 +205,12 @@ type PhotosIndex struct {
 	UserID string
 	Cursor int64
 	Format int64
+}
+
+type RecoveryCode struct {
+	UserID   string
+	CodeHash []byte
+	UsedAt   sql.NullInt64
 }
 
 type Session struct {
@@ -239,6 +264,19 @@ type User struct {
 	JournalFloor int64
 }
 
+type UserTotp struct {
+	UserID    string
+	Secret    []byte
+	LastStep  int64
+	CreatedAt int64
+}
+
+type UserTotpSetup struct {
+	UserID    string
+	Secret    []byte
+	ExpiresAt int64
+}
+
 type VaultAccount struct {
 	UserID         string
 	Email          string
@@ -262,7 +300,7 @@ type VaultAccount struct {
 type VaultAttachment struct {
 	ID        string
 	CipherID  string
-	UserID    string
+	UserID    sql.NullString
 	FileName  string
 	Key       sql.NullString
 	Size      int64
@@ -272,14 +310,40 @@ type VaultAttachment struct {
 
 type VaultCipher struct {
 	ID         string
-	UserID     string
-	FolderID   sql.NullString
+	UserID     sql.NullString
+	OrgID      sql.NullString
 	Type       int64
 	Data       string
-	Favorite   int64
 	CreatedMs  int64
 	RevisionMs int64
 	DeletedMs  sql.NullInt64
+}
+
+type VaultCipherCollection struct {
+	CipherID     string
+	CollectionID string
+}
+
+type VaultCipherPref struct {
+	CipherID string
+	UserID   string
+	FolderID sql.NullString
+	Favorite int64
+}
+
+type VaultCollection struct {
+	ID         string
+	OrgID      string
+	Name       string
+	CreatedMs  int64
+	RevisionMs int64
+}
+
+type VaultCollectionMember struct {
+	CollectionID  string
+	MemberID      string
+	ReadOnly      int64
+	HidePasswords int64
 }
 
 type VaultDevice struct {
@@ -302,6 +366,25 @@ type VaultFolder struct {
 	Name       string
 	CreatedMs  int64
 	RevisionMs int64
+}
+
+type VaultOrg struct {
+	ID         string
+	Name       string
+	PublicKey  string
+	PrivateKey string
+	CreatedAt  int64
+	UpdatedAt  int64
+}
+
+type VaultOrgMember struct {
+	ID        string
+	OrgID     string
+	UserID    string
+	Role      int64
+	Status    int64
+	Key       string
+	CreatedAt int64
 }
 
 type VaultRegistration struct {

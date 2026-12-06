@@ -61,7 +61,13 @@ jobs:
         with:
           node-version: 24
           cache: npm
-          cache-dependency-path: desktop/ui/package-lock.json
+          cache-dependency-path: |
+            desktop/ui/package-lock.json
+            web/package-lock.json
+      # The window reuses components from web/, and svelte-check reads
+      # web/vite.config.ts for them, which needs web/'s packages.
+      - run: npm ci
+        working-directory: web
       - name: GTK 4 and WebKitGTK 6.0 (for kumokeep-desktop)
         run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgtk-4-dev libwebkitgtk-6.0-dev
       - run: npm ci && npm run check && npm run build
@@ -90,8 +96,13 @@ jobs:
           su builder -c 'git config --global --add safe.directory "*" && cd ~/pkg && makepkg --noconfirm'
       - name: .SRCINFO matches each PKGBUILD
         run: |
+          # makepkg needs a folder it can write to; the checkout is root's.
           for d in desktop/packaging/aur/*/; do
-            su builder -c "cd $PWD/$d && makepkg --printsrcinfo" | diff -u "$d/.SRCINFO" -
+            tmp=$(mktemp -d)
+            cp -r "$d"/. "$tmp"
+            chown -R builder "$tmp"
+            su builder -c "cd $tmp && makepkg --printsrcinfo" | diff -u "$d/.SRCINFO" -
+            rm -rf "$tmp"
           done
 
   web:
