@@ -243,14 +243,7 @@ func (s *Service) ExchangeCode(ctx context.Context, code, verifier, redirectURI 
 		return Tokens{}, store.Device{}, ErrInvalidGrant
 	}
 
-	d, err := q.CreateDevice(ctx, store.CreateDeviceParams{
-		ID: uuid.NewString(), UserID: ac.UserID, Name: ac.DeviceName, Kind: ac.DeviceKind, Scopes: ac.Scopes,
-		CreatedAt: now.Unix(), LastSeenAt: now.Unix(), LastIP: meta.IP,
-	})
-	if err != nil {
-		return Tokens{}, store.Device{}, err
-	}
-	t, err := s.issueTokens(ctx, q, d.ID)
+	t, d, err := s.addDevice(ctx, q, ac.UserID, ac.DeviceName, ac.DeviceKind, ac.Scopes, meta)
 	if err != nil {
 		return Tokens{}, store.Device{}, err
 	}
@@ -259,6 +252,21 @@ func (s *Service) ExchangeCode(ctx context.Context, code, verifier, redirectURI 
 	}
 	s.Audit(ctx, ac.UserID, "device.added", meta, map[string]any{"device": d.ID, "name": d.Name})
 	return t, d, nil
+}
+
+// addDevice creates a device and its first tokens; the caller commits q's
+// transaction and audits device.added.
+func (s *Service) addDevice(ctx context.Context, q *store.Queries, userID, name, kind, scopes string, meta ClientMeta) (Tokens, store.Device, error) {
+	now := s.now()
+	d, err := q.CreateDevice(ctx, store.CreateDeviceParams{
+		ID: uuid.NewString(), UserID: userID, Name: name, Kind: kind, Scopes: scopes,
+		CreatedAt: now.Unix(), LastSeenAt: now.Unix(), LastIP: meta.IP,
+	})
+	if err != nil {
+		return Tokens{}, store.Device{}, err
+	}
+	t, err := s.issueTokens(ctx, q, d.ID)
+	return t, d, err
 }
 
 func (s *Service) issueTokens(ctx context.Context, q *store.Queries, deviceID string) (Tokens, error) {

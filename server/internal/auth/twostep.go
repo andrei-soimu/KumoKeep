@@ -138,6 +138,7 @@ type challenge struct {
 	userID   sql.NullString
 	purpose  string
 	webauthn sql.NullString
+	device   sql.NullString // device_second_step: the device to create, JSON
 	attempts int
 }
 
@@ -156,8 +157,8 @@ func (s *Service) newChallenge(ctx context.Context, userID, purpose string, ttl 
 // challenge finds a live challenge with one of the purposes.
 func (s *Service) challenge(ctx context.Context, token string, purposes ...string) (challenge, error) {
 	c := challenge{hash: HashToken(token)}
-	err := s.db.QueryRowContext(ctx, `SELECT user_id, purpose, webauthn, attempts FROM login_challenges
-		WHERE token_hash = ? AND expires_at > ?`, c.hash, s.now().Unix()).Scan(&c.userID, &c.purpose, &c.webauthn, &c.attempts)
+	err := s.db.QueryRowContext(ctx, `SELECT user_id, purpose, webauthn, device, attempts FROM login_challenges
+		WHERE token_hash = ? AND expires_at > ?`, c.hash, s.now().Unix()).Scan(&c.userID, &c.purpose, &c.webauthn, &c.device, &c.attempts)
 	if errors.Is(err, sql.ErrNoRows) {
 		return c, ErrLoginExpired
 	}
@@ -205,13 +206,24 @@ func (s *Service) startSecondStep(ctx context.Context, u store.User, methods []s
 // FinishSecondStep checks an authenticator or recovery code for a pending
 // sign-in and creates the session.
 func (s *Service) FinishSecondStep(ctx context.Context, token, method, code string, meta ClientMeta) (string, store.User, error) {
-	c, err := s.challenge(ctx, token, "second_step")
+	c, detail, err := s.checkSecondStep(ctx, token, "second_step", method, code, meta)
 	if err != nil {
 		return "", store.User{}, err
 	}
+	return s.finishLogin(ctx, c, c.userID.String, meta, detail)
+}
+
+// checkSecondStep checks an authenticator or recovery code for a pending
+// sign-in with this purpose, counting wrong ones. It returns the challenge
+// and the audit detail for the sign-in.
+func (s *Service) checkSecondStep(ctx context.Context, token, purpose, method, code string, meta ClientMeta) (challenge, map[string]any, error) {
+	c, err := s.challenge(ctx, token, purpose)
+	if err != nil {
+		return c, nil, err
+	}
 	userID := c.userID.String
 	if s.fails.blocked("step:"+userID, s.now()) {
-		return "", store.User{}, ErrTooManyAttempts
+		return c, nil, ErrTooManyAttempts
 	}
 	var ok bool
 	switch method {
@@ -220,24 +232,24 @@ func (s *Service) FinishSecondStep(ctx context.Context, token, method, code stri
 	case MethodRecovery:
 		ok, err = s.useRecoveryCode(ctx, userID, code)
 	default:
-		return "", store.User{}, apperr.New("bad_request", "unknown method")
+		return c, nil, apperr.New("bad_request", "unknown method")
 	}
 	if err != nil {
-		return "", store.User{}, err
+		return c, nil, err
 	}
 	if !ok {
 		s.failedStep(ctx, c, method, meta)
-		return "", store.User{}, ErrWrongCode
+		return c, nil, ErrWrongCode
 	}
 	detail := map[string]any{"method": method}
 	if method == MethodRecovery {
 		left, err := s.recoveryLeft(ctx, userID)
 		if err != nil {
-			return "", store.User{}, err
+			return c, nil, err
 		}
 		detail["recovery_codes_left"] = left
 	}
-	return s.finishLogin(ctx, c, userID, meta, detail)
+	return c, detail, nil
 }
 
 // finishLogin ends a pending sign-in with a session.

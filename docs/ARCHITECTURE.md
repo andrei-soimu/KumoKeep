@@ -64,7 +64,7 @@ Clients:
 | Database | **SQLite** in WAL mode via `modernc.org/sqlite` (pure Go, no cgo) | No server to run or secure. Backup = one file (plus Litestream). Fine for dozens of users. |
 | SQL access | **sqlc** (type-safe Go code generated from SQL) | Plain SQL, no ORM, compile-time checked. |
 | Migrations | **goose**, migrations embedded in the binary | Run automatically on startup. |
-| API contract | **OpenAPI 3.1** in `api/openapi.yaml` | Single source of truth for web and mobile clients. Handlers are hand-written for now; `oapi-codegen` types and a generated Dart client come in once the API grows past auth. |
+| API contract | **OpenAPI 3.1** in `api/openapi.yaml` | Single source of truth for web and mobile clients. Handlers and the desktop and mobile clients are hand-written for now; generated types and clients may come later. |
 | Resumable uploads | **tus 1.0** protocol (creation, termination, expiration), implemented in `internal/httpserver` + `internal/files` | Photo backup over flaky connections. Standard clients work. A small in-house implementation instead of `tusd`: it plugs straight into auth, quotas and version checks, and avoids tusd's cloud-storage dependency tree. |
 | WebDAV | `golang.org/x/net/webdav` | Existing desktop and mobile clients work without custom code. |
 | Images | **libvips**' `vipsthumbnail` (external program, with `libheif` for HEIC/AVIF), pure-Go fallback | Fast, memory-efficient thumbnails while the server stays one static pure-Go binary (no cgo): tests and builds need no C libraries. Without vips, JPEG/PNG/GIF/WebP/TIFF still get thumbnails. EXIF via `imagemeta` (pure Go, HEIC too). |
@@ -108,7 +108,7 @@ KumoKeep/
 │       ├── vault/            # password vault: server for the Bitwarden client protocol
 │       └── jobs/             # SQLite-backed background job queue
 ├── web/                      # SvelteKit app
-├── mobile/                   # Flutter app
+├── mobile/                   # Flutter app for Android and iOS (lib/api, auth, files, l10n)
 ├── desktop/                  # Go module: github.com/andrei-soimu/KumoKeep/desktop
 │   ├── cmd/kumokeep-sync/    # sync daemon + CLI (systemd user service)
 │   ├── cmd/kumokeep-desktop/ # Wails tray + window app, talks to the daemon
@@ -172,7 +172,7 @@ $KUMOKEEP_DATA_DIR/
 | Client | Mechanism |
 |---|---|
 | Web app | Session cookie `__Host-kk_session` (`HttpOnly`, `Secure`, `SameSite=Lax`, `Path=/`). 30-day sliding expiry. |
-| Mobile app | Short-lived access token (15 min) + rotating refresh token (30 days), both opaque. Stored in Keychain / Android Keystore. Reuse of an old refresh token revokes the whole device session. |
+| Mobile app | Username or email and password typed into the app, plus an authenticator or recovery code if two-step sign-in is on (see [App sign-in](#app-sign-in)). Then a short-lived access token (15 min) + rotating refresh token (30 days), both opaque, stored in the Android Keystore / iOS Keychain. Reuse of an old refresh token revokes the whole device session. |
 | Desktop client | Approved from the browser (see [Desktop login](#desktop-login)), then the same access + rotating refresh tokens as mobile, stored in the Secret Service keyring. |
 | WebDAV clients | Per-app **app passwords** (`kkp_…`, HTTP Basic over TLS, with the username or email). Shown once, stored hashed, revocable, at most 50. Work only on `/dav`: not for the web app or the API. Failed attempts are rate-limited per IP. |
 | Bitwarden apps | The Bitwarden protocol's own login, against a **separate master password**. See below. |
@@ -883,7 +883,8 @@ The user maps local folders to server folders. Defaults offered on first run:
 ### Desktop login
 
 Follows the OAuth pattern for native apps (RFC 8252, loopback redirect + PKCE,
-RFC 7636). Used by the desktop app, and later the mobile app and a CLI.
+RFC 7636). Used by the desktop app; the mobile app signs in with a password
+instead (see [App sign-in](#app-sign-in)).
 
 1. The daemon listens on a random `127.0.0.1` port, and the app or CLI opens the browser to
    `https://<host>/devices/authorize?device_name=…&device_kind=desktop&scope=files
@@ -997,11 +998,57 @@ without ever knowing the master password.
 
 ## Mobile app (Flutter)
 
-- Features: photo auto-upload and timeline, notes (offline-first), file browser.
-- Uses the same sync API as the desktop client for notes and uploads.
-- Passwords are handled by the official Bitwarden app, not this app.
-- Login: username + password (+ 2FA), then device tokens in secure storage.
-- API client generated from `api/openapi.yaml`.
+One Flutter codebase for Android and iOS in `mobile/` (`io.kumokeep.app`),
+English and Italian, light and dark like the system.
+
+- **Now:** sign-in, and a file browser: folders, open a file (downloaded to
+  the app's cache, keyed by version, then handed to another app), upload
+  files with tus (8 MiB pieces, resumed after a dropped connection; an
+  existing name asks Replace or Skip, as on the web), new folder, rename,
+  move to trash. An account sheet shows the user, server, storage used and
+  Sign out (which also removes the device on the server).
+- **Later:** photo timeline and background auto-upload (`photo_manager` +
+  `workmanager`), notes (offline-first), moving files, the trash.
+- Passwords are handled by the official Bitwarden apps, not this app.
+- The API client is hand-written (`mobile/lib/api`), following
+  `api/openapi.yaml`, like the desktop client's.
+- Debug builds may use plain HTTP (the emulator reaches a development server
+  on the computer at `http://10.0.2.2:8080`); release builds need HTTPS.
+
+### App sign-in
+
+The app asks for the server address, the username or email and the
+password, unlike the desktop client, which is approved in the browser. A
+phone's browser and the app are on the same device, so the browser approval
+adds little there, and a password form is what people expect from an app.
+
+1. The app checks `GET /api/v1/health` at the address (`cloud.example.com`
+   means `https://`), then sends `POST /api/v1/devices/login` with the
+   login, password and its name (`Google Pixel 9`, from the device).
+2. Without two-step sign-in, the answer is device tokens, as from
+   `/devices/token`. With it, the answer is a pending sign-in (5 minutes),
+   finished at `POST /api/v1/devices/login/second-step` with an
+   authenticator or recovery code. Passkeys aren't offered: the app can't
+   answer them yet, so an account whose only second step is a passkey is
+   told to add an authenticator app.
+3. Tokens go into the Android Keystore / iOS Keychain; the app refreshes the
+   access token before it expires, one refresh at a time (a refresh token
+   works once, and using one twice revokes the device). When the server
+   refuses the refresh (revoked on the Devices page, or unused for 30
+   days), the app returns to sign-in and says why.
+
+Rules:
+
+- Same password check, rate limits (per IP and per account), second-step
+  limits and audit events as the web sign-in (`login.success` records the
+  device name), plus `device.added`. No cookie is set.
+- A pending app sign-in can't be finished as a web sign-in or the other way
+  round (separate purposes in `login_challenges`); it keeps the device to
+  create, so the second step can't change it.
+- The device gets the `files` scope only. Vault backups need the browser
+  approval, where that permission is a separate choice.
+- The app's user agent is `kumokeep-mobile/<version> (<OS> <version>)`, shown
+  as "KumoKeep · Android" in activity lists.
 
 ## Background jobs
 
@@ -1142,3 +1189,9 @@ Environment variables (a config file may be added later):
    - *Done:* publishing the Docker image to GitHub's container registry for
      amd64 and arm64, with a health check and a Compose example (see
      [Deployment](#deployment)).
+9. **Mobile app:**
+   - *Done:* Flutter app for Android and iOS: sign-in with password and
+     two-step codes (see [App sign-in](#app-sign-in)) and a file browser
+     with uploads, downloads, new folder, rename and trash. Tested on the
+     Android emulator against a local server; iOS builds need a Mac.
+   - *Next:* photo timeline and background auto-upload.

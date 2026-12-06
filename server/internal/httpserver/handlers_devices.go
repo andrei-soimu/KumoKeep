@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -111,6 +112,10 @@ func (s *Server) handleDeviceToken(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, err)
 		return
 	}
+	writeTokens(w, t, d)
+}
+
+func writeTokens(w http.ResponseWriter, t auth.Tokens, d store.Device) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"access_token":  t.AccessToken,
 		"refresh_token": t.RefreshToken,
@@ -118,6 +123,64 @@ func (s *Server) handleDeviceToken(w http.ResponseWriter, r *http.Request) {
 		"expires_in":    t.ExpiresIn,
 		"device":        toDeviceDTO(d),
 	})
+}
+
+// POST /api/v1/devices/login: the mobile app's sign-in with a password
+// (docs/ARCHITECTURE.md#app-sign-in). Answers with tokens like
+// /devices/token, or with a second step to finish at
+// /devices/login/second-step. Same limits as the web sign-in.
+func (s *Server) handleDeviceLogin(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Login      string `json:"login"`
+		Password   string `json:"password"`
+		DeviceName string `json:"device_name"`
+		DeviceKind string `json:"device_kind"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	meta := s.clientMeta(r)
+	account := strings.ToLower(strings.TrimSpace(req.Login))
+	if !s.loginByIP.Allow(meta.IP) || s.loginByAccount.Blocked(account) {
+		s.auth.Audit(r.Context(), s.auth.UserIDForLogin(r.Context(), req.Login), "login.rate_limited", meta, map[string]any{"login": account})
+		writeRateLimited(w, loginWindow)
+		return
+	}
+	t, d, err := s.auth.DeviceLogin(r.Context(), req.Login, req.Password,
+		auth.DeviceSignIn{Name: req.DeviceName, Kind: req.DeviceKind}, meta)
+	var second *auth.SecondStepRequired
+	switch {
+	case errors.As(err, &second):
+		s.loginByAccount.Reset(account)
+		writeSecondStep(w, second)
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		s.loginByAccount.Allow(account)
+		writeError(w, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
+	case err != nil:
+		s.fail(w, r, err)
+	default:
+		s.loginByAccount.Reset(account)
+		writeTokens(w, t, d)
+	}
+}
+
+// POST /api/v1/devices/login/second-step: finish an app sign-in with an
+// authenticator or recovery code.
+func (s *Server) handleDeviceLoginSecondStep(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Token  string `json:"token"`
+		Method string `json:"method"`
+		Code   string `json:"code"`
+	}
+	if !decodeJSON(w, r, &req) {
+		return
+	}
+	t, d, err := s.auth.FinishDeviceSecondStep(r.Context(), req.Token, req.Method, req.Code, s.clientMeta(r))
+	if err != nil {
+		s.failAuth(w, r, err)
+		return
+	}
+	writeTokens(w, t, d)
 }
 
 func (s *Server) handleListDevices(w http.ResponseWriter, r *http.Request) {

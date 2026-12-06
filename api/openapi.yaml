@@ -582,16 +582,83 @@ paths:
           description: Tokens. Store the refresh token in the OS keyring.
           content:
             application/json:
-              schema:
-                type: object
-                required: [access_token, refresh_token, token_type, expires_in, device]
-                properties:
-                  access_token: { type: string }
-                  refresh_token: { type: string }
-                  token_type: { type: string, const: Bearer }
-                  expires_in: { type: integer, description: Access token lifetime in seconds. }
-                  device: { $ref: "#/components/schemas/Device" }
+              schema: { $ref: "#/components/schemas/DeviceTokens" }
         "400": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /devices/login:
+    post:
+      operationId: deviceLogin
+      summary: Sign an app in with a password
+      description: |
+        For the mobile app, which signs in with the username or email address
+        and password typed into it instead of approving in the browser. Same
+        password checks and limits as `/auth/login`. The device gets the
+        `files` scope only (vault backups need the browser approval).
+
+        For an account with two-step sign-in, a right password gives a
+        pending sign-in (`second_step`): finish it with
+        `/devices/login/second-step` within 5 minutes. Its `methods` never
+        include `passkey`, which the app can't answer.
+      tags: [devices]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [login, password, device_name, device_kind]
+              additionalProperties: false
+              properties:
+                login: { type: string, description: Username or email address }
+                password: { type: string, format: password }
+                device_name: { type: string, minLength: 1, maxLength: 64 }
+                device_kind: { type: string, enum: [mobile, cli] }
+      responses:
+        "200":
+          description: Tokens (as from `/devices/token`), or a second step is needed.
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - { $ref: "#/components/schemas/DeviceTokens" }
+                  - type: object
+                    required: [second_step]
+                    properties:
+                      second_step: { $ref: "#/components/schemas/PendingSignIn" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+
+  /devices/login/second-step:
+    post:
+      operationId: deviceLoginSecondStep
+      summary: Finish an app sign-in with an authenticator or recovery code
+      description: |
+        Same rules as `/auth/login/second-step`. A pending sign-in from
+        `/auth/login` can't be finished here, nor the other way round.
+      tags: [devices]
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, method, code]
+              properties:
+                token: { type: string, description: From the pending sign-in }
+                method: { type: string, enum: [totp, recovery_code] }
+                code: { type: string }
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/DeviceTokens" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/Error" }
 
   /devices:
@@ -2206,6 +2273,15 @@ components:
           type: [integer, "null"]
           description: Pass as `before` for older events; null on the last page.
 
+    DeviceTokens:
+      type: object
+      required: [access_token, refresh_token, token_type, expires_in, device]
+      properties:
+        access_token: { type: string }
+        refresh_token: { type: string }
+        token_type: { type: string, const: Bearer }
+        expires_in: { type: integer, description: Access token lifetime in seconds. }
+        device: { $ref: "#/components/schemas/Device" }
     PendingSignIn:
       type: object
       required: [token, methods, expires_at]

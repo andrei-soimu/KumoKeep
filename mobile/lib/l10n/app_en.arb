@@ -1,0 +1,166 @@
+{
+  "@@locale": "en",
+  "appTitle": "KumoKeep",
+  "signInTitle": "Sign in",
+  "signInSubtitle": "to your KumoKeep server",
+  "serverLabel": "Server address",
+  "serverHint": "cloud.example.com",
+  "loginLabel": "Username or email",
+  "passwordLabel": "Password",
+  "showPassword": "Show password",
+  "hidePassword": "Hide password",
+  "signInButton": "Sign in",
+  "deviceNote": "This phone will appear as “{device}” on your Devices page.",
+  "@deviceNote": {
+    "placeholders": {
+      "device": {
+        "type": "String"
+      }
+    }
+  },
+  "signedOutByServer": "You were signed out. This phone was removed on the Devices page, or wasn't used for 30 days.",
+  "errServerAddress": "Enter an address like cloud.example.com.",
+  "errRequired": "Required",
+  "errNetwork": "Can't reach the server. Check the address and your connection.",
+  "errTls": "The server's certificate isn't trusted.",
+  "errNotKumoKeep": "There's no KumoKeep server at this address.",
+  "errInvalidCredentials": "Wrong username or password.",
+  "errRateLimited": "Too many attempts. Try again in {minutes, plural, =1{1 minute} other{{minutes} minutes}}.",
+  "@errRateLimited": {
+    "placeholders": {
+      "minutes": {
+        "type": "int"
+      }
+    }
+  },
+  "errServer": "Something went wrong on the server. Try again later.",
+  "errUnexpected": "Something went wrong: {message}",
+  "@errUnexpected": {
+    "placeholders": {
+      "message": {
+        "type": "String"
+      }
+    }
+  },
+  "secondStepTitle": "Two-step sign-in",
+  "totpPrompt": "Enter the 6-digit code from your authenticator app.",
+  "totpLabel": "Code",
+  "recoveryPrompt": "Enter one of your recovery codes. Each one works once.",
+  "recoveryLabel": "Recovery code",
+  "useRecoveryCode": "Use a recovery code instead",
+  "useAuthenticator": "Use the authenticator app instead",
+  "verifyButton": "Verify",
+  "backButton": "Back",
+  "passkeyOnly": "Your account's second step is a passkey, which this app can't use yet. Add an authenticator app on the Security page of the web app, then sign in again.",
+  "errWrongCode": "That code is wrong or was already used.",
+  "errLoginExpired": "The sign-in took too long. Start again.",
+  "filesTitle": "Files",
+  "emptyFolder": "This folder is empty",
+  "retryButton": "Retry",
+  "rename": "Rename",
+  "moveToTrash": "Move to trash",
+  "newFolder": "New folder",
+  "uploadFiles": "Upload files",
+  "nameLabel": "Name",
+  "createButton": "Create",
+  "saveButton": "Save",
+  "cancelButton": "Cancel",
+  "trashConfirmTitle": "Move “{name}” to the trash?",
+  "@trashConfirmTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "trashConfirmBody": "You can restore it from the Trash in the web app for 30 days.",
+  "movedToTrash": "Moved “{name}” to the trash",
+  "@movedToTrash": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "errNameTaken": "There's already an item with this name here.",
+  "errInvalidName": "Names can't contain “/” or be “.” or “..”, and must be under 255 bytes.",
+  "errVersionConflict": "It changed on another device. The list has been refreshed.",
+  "errNotFound": "It's no longer there. The list has been refreshed.",
+  "errQuota": "There's not enough storage space left.",
+  "errTooLarge": "The file is larger than the server allows.",
+  "errFileUnreadable": "The file couldn't be read on this phone.",
+  "errUploadExpired": "The upload expired. Try again.",
+  "opening": "Opening “{name}”…",
+  "@opening": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "noAppToOpen": "No app on this phone can open this file.",
+  "folderSubtitle": "Folder · {date}",
+  "@folderSubtitle": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "fileSubtitle": "{size} · {date}",
+  "@fileSubtitle": {
+    "placeholders": {
+      "size": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadsTitle": "Uploads",
+  "uploadsButton": "Uploads",
+  "clearFinished": "Clear finished",
+  "noUploads": "Nothing is uploading",
+  "uploadQueued": "Waiting",
+  "uploadDone": "Uploaded",
+  "uploadCancelled": "Cancelled",
+  "uploadProgress": "{sent} of {total}",
+  "@uploadProgress": {
+    "placeholders": {
+      "sent": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "uploadConflict": "A file with this name is already here.",
+  "replaceButton": "Replace",
+  "skipButton": "Skip",
+  "dismissButton": "Dismiss",
+  "accountTitle": "Account",
+  "storageUsed": "{used} used",
+  "@storageUsed": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      }
+    }
+  },
+  "storageUsedOf": "{used} of {quota} used",
+  "@storageUsedOf": {
+    "placeholders": {
+      "used": {
+        "type": "String"
+      },
+      "quota": {
+        "type": "String"
+      }
+    }
+  },
+  "signOut": "Sign out",
+  "signOutConfirm": "Sign out of KumoKeep on this phone?",
+  "signOutBody": "Uploads in progress will stop. This phone will be removed from your Devices page."
+}

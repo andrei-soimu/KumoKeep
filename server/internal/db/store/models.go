@@ -115,6 +115,7 @@ type LoginChallenge struct {
 	UserID    sql.NullString
 	Purpose   string
 	Webauthn  sql.NullString
+	Device    sql.NullString
 	Attempts  int64
 	ExpiresAt int64
 }

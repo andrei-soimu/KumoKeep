@@ -1,4 +1,4 @@
-.PHONY: all web server desktop desktop-sync desktop-app desktop-ui desktop-icons aur-srcinfo generate test fuzz vet vuln i18n-check dev-server dev-web clean
+.PHONY: all web server mobile mobile-test desktop desktop-sync desktop-app desktop-ui desktop-icons aur-srcinfo generate test fuzz vet vuln i18n-check dev-server dev-web clean
 
 DIST := server/internal/web/dist
 BIN  := server/bin/kumokeep
@@ -39,6 +39,14 @@ desktop-icons:
 ## aur-srcinfo: regenerate the AUR .SRCINFO files after changing a PKGBUILD
 aur-srcinfo:
 	for d in desktop/packaging/aur/*/; do (cd $$d && makepkg --printsrcinfo > .SRCINFO); done
+
+## mobile: the Android app (release APK, debug-signed until a release key is set up)
+mobile:
+	cd mobile && flutter build apk --release
+
+## mobile-test: analyze and test the Flutter app (needs Flutter; not part of `make test`)
+mobile-test:
+	cd mobile && flutter analyze && flutter test
 
 ## generate: regenerate sqlc code from internal/db/{migrations,queries}
 generate:

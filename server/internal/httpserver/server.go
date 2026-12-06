@@ -98,6 +98,8 @@ func (s *Server) Handler() http.Handler {
 	// Devices (docs/ARCHITECTURE.md#desktop-login)
 	api.Handle("POST /api/v1/devices/authorize", s.requireSession(s.handleDeviceAuthorize))
 	api.HandleFunc("POST /api/v1/devices/token", s.handleDeviceToken)
+	api.HandleFunc("POST /api/v1/devices/login", s.handleDeviceLogin)
+	api.HandleFunc("POST /api/v1/devices/login/second-step", s.handleDeviceLoginSecondStep)
 	api.Handle("GET /api/v1/devices", s.requireSession(s.handleListDevices))
 	api.Handle("DELETE /api/v1/devices/current", s.requireUser(s.handleRevokeCurrentDevice))
 	api.Handle("DELETE /api/v1/devices/{id}", s.requireSession(s.handleRevokeDevice))

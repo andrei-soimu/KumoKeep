@@ -131,43 +131,10 @@ func (s *Service) insertUser(ctx context.Context, q *store.Queries, n NewUser, h
 // Unknown users and wrong passwords take the same time and return the same error.
 // For accounts with two-step sign-in it returns *SecondStepRequired instead.
 func (s *Service) Login(ctx context.Context, login, password string, meta ClientMeta) (string, store.User, error) {
-	login = strings.TrimSpace(login)
-	var (
-		u   store.User
-		err error
-	)
-	if strings.Contains(login, "@") {
-		u, err = s.q.GetUserByEmail(ctx, login)
-	} else {
-		u, err = s.q.GetUserByUsername(ctx, strings.ToLower(login))
-	}
-	if errors.Is(err, sql.ErrNoRows) {
-		_, _, _ = VerifyPassword(password, s.dummy()) // equalize timing
-		s.Audit(ctx, "", "login.failed", meta, map[string]any{"login": login})
-		return "", store.User{}, ErrInvalidCredentials
-	}
+	u, err := s.checkLogin(ctx, login, password, meta)
 	if err != nil {
 		return "", store.User{}, err
 	}
-
-	ok, rehash, err := VerifyPassword(password, u.PasswordHash)
-	if err != nil {
-		return "", store.User{}, err
-	}
-	if !ok || u.DisabledAt.Valid {
-		s.Audit(ctx, u.ID, "login.failed", meta, nil)
-		return "", store.User{}, ErrInvalidCredentials
-	}
-	if rehash {
-		if h, err := HashPassword(password); err == nil {
-			if err := s.q.UpdateUserPasswordHash(ctx, store.UpdateUserPasswordHashParams{
-				PasswordHash: h, UpdatedAt: s.now().Unix(), ID: u.ID,
-			}); err != nil {
-				s.log.Warn("password rehash failed", "user", u.ID, "err", err)
-			}
-		}
-	}
-
 	methods, err := s.Methods(ctx, u.ID)
 	if err != nil {
 		return "", store.User{}, err
@@ -182,6 +149,49 @@ func (s *Service) Login(ctx context.Context, login, password string, meta Client
 	}
 	s.Audit(ctx, u.ID, "login.success", meta, nil)
 	return token, u, nil
+}
+
+// checkLogin finds the user a username or email address names and checks
+// the password. Unknown users and wrong passwords take the same time and
+// return ErrInvalidCredentials; both are audited.
+func (s *Service) checkLogin(ctx context.Context, login, password string, meta ClientMeta) (store.User, error) {
+	login = strings.TrimSpace(login)
+	var (
+		u   store.User
+		err error
+	)
+	if strings.Contains(login, "@") {
+		u, err = s.q.GetUserByEmail(ctx, login)
+	} else {
+		u, err = s.q.GetUserByUsername(ctx, strings.ToLower(login))
+	}
+	if errors.Is(err, sql.ErrNoRows) {
+		_, _, _ = VerifyPassword(password, s.dummy()) // equalize timing
+		s.Audit(ctx, "", "login.failed", meta, map[string]any{"login": login})
+		return store.User{}, ErrInvalidCredentials
+	}
+	if err != nil {
+		return store.User{}, err
+	}
+
+	ok, rehash, err := VerifyPassword(password, u.PasswordHash)
+	if err != nil {
+		return store.User{}, err
+	}
+	if !ok || u.DisabledAt.Valid {
+		s.Audit(ctx, u.ID, "login.failed", meta, nil)
+		return store.User{}, ErrInvalidCredentials
+	}
+	if rehash {
+		if h, err := HashPassword(password); err == nil {
+			if err := s.q.UpdateUserPasswordHash(ctx, store.UpdateUserPasswordHashParams{
+				PasswordHash: h, UpdatedAt: s.now().Unix(), ID: u.ID,
+			}); err != nil {
+				s.log.Warn("password rehash failed", "user", u.ID, "err", err)
+			}
+		}
+	}
+	return u, nil
 }
 
 func (s *Service) createSession(ctx context.Context, q *store.Queries, userID string, meta ClientMeta) (string, error) {

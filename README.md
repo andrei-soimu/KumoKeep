@@ -11,7 +11,7 @@ Bitwarden clients), in one lightweight Go binary. Design and decisions:
 |---|---|
 | `server/` | Go backend (`kumokeep` binary) |
 | `web/` | SvelteKit web app, embedded into the binary |
-| `mobile/` | Flutter app (planned) |
+| `mobile/` | Flutter app for Android and iOS |
 | `desktop/` | Linux client: `kumokeep-sync` daemon and CLI, `kumokeep-desktop` tray app |
 | `api/openapi.yaml` | API contract |
 | `deploy/` | Dockerfile, Caddyfile |
@@ -65,6 +65,18 @@ make web server              # → server/bin/kumokeep
 make test
 make fuzz                    # every fuzz test, 30 s each (FUZZTIME=5m for longer)
 ```
+
+## Mobile app
+
+The Android and iOS app in `mobile/` signs in with your server address,
+username and password (and a code if two-step sign-in is on), and lets you
+browse, open, upload, rename and trash files. Build it with Flutter 3.50+:
+
+```bash
+cd mobile && flutter build apk --release   # or `flutter run` with a phone connected
+```
+
+See [mobile/README.md](mobile/README.md) for development.
 
 ## Linux client
 

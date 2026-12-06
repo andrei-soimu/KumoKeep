@@ -7,6 +7,9 @@ export function describeAgent(ua: string): string {
 	if (!ua) return '';
 	if (/^kumokeep-sync\b/i.test(ua)) return 'KumoKeep Sync';
 	if (/^kumokeep-desktop\b/i.test(ua)) return 'KumoKeep Desktop';
+	if (/^kumokeep-mobile\b/i.test(ua)) {
+		return /\(iOS/.test(ua) ? 'KumoKeep · iOS' : /\(Android/.test(ua) ? 'KumoKeep · Android' : 'KumoKeep';
+	}
 	const browser = /Edg\//.test(ua)
 		? 'Edge'
 		: /Firefox\//.test(ua)
