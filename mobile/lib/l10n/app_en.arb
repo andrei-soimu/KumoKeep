@@ -378,5 +378,20 @@
   "@appVersionLabel": {
     "description": "The app version under Sign out, e.g. KumoKeep 0.1.0",
     "placeholders": {"version": {"type": "String"}}
-  }
+  },
+  "helpButton": "Help",
+  "helpTitle": "How this app works",
+  "helpFiles": "Files has everything in your KumoKeep: open a file in another app, upload from the phone, and rename, move or delete with the menu next to each item. Deleted items stay in the trash for 30 days.",
+  "helpPhotos": "Photos shows your photos, newest first. Turn on photo backup there to upload the photos you take, by themselves. Photos you already have in KumoKeep are never uploaded twice.",
+  "helpBackground": "On Android, the backup also runs in the background about every half hour, when the battery isn't low. On iPhone it runs while the app is open.",
+  "helpNotes": "Notes keeps every note on this phone, so you can read and write them offline. They sync when you're back online; if a note changed in two places, both versions are kept.",
+  "helpPasswords": "For your passwords, use the Bitwarden app with the server address {address}.",
+  "@helpPasswords": {
+    "description": "In the app's short guide; address is the vault's server address",
+    "placeholders": {"address": {"type": "String"}}
+  },
+  "helpDevices": "This phone is listed on the Devices page of the web app. Signing out removes it from there.",
+  "helpFullTitle": "Full guide",
+  "helpFullBody": "The Help page of the web app explains the web app, this app, the desktop app and the password vault.",
+  "helpOpenGuide": "Open the guide in the browser"
 }

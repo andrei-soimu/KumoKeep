@@ -884,7 +884,8 @@ Linux only for now; the engine is plain Go, so Windows and macOS can follow.
   menu follow the daemon (up to date, syncing, paused, needs a look, service
   stopped; open, open folder, open on the web, sync now, pause/resume, quit),
   and a window with Folders (pairs, held deletions, conflicts), Activity
-  (recent changes) and Settings (account, start at login). It never touches
+  (recent changes), Settings (account, start at login) and Help (a short
+  guide, with a button to the web app's Help page). It never touches
   tokens, the state DB or synced files; quitting it doesn't stop syncing.
   Desktop notifications for new conflicts, held deletions, and the server
   signing the device out. A second launch opens the existing window;
@@ -1128,8 +1129,9 @@ English and Italian, light and dark like the system.
   existing name asks Replace or Skip, as on the web), new folder, rename,
   move (a folder picker), move to trash, and the trash: restore (back where
   it was, or to the top if that folder is gone; a taken name gets a number)
-  or delete forever. An account sheet shows the user, server, storage used and
-  Sign out (which also removes the device on the server).
+  or delete forever. An account sheet shows the user, server, storage used,
+  Help (a short guide to the app, with a button to the web app's Help page)
+  and Sign out (which also removes the device on the server).
 - **Photos tab:** the timeline by month (pages of 200 as you scroll),
   thumbnails cached on disk by photo and thumbnail version (six fetched at a
   time, the latest asked for first), and a viewer: swipe, pinch or

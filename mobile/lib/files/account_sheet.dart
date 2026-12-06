@@ -4,8 +4,9 @@ import '../api/models.dart';
 import '../auth/session.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../ui/format.dart';
+import '../ui/help_page.dart';
 
-/// Who is signed in, where, how much space is used, and Sign out.
+/// Who is signed in, where, how much space is used, Help and Sign out.
 void showAccountSheet(BuildContext context, Session session) {
   showModalBottomSheet<void>(
     context: context,
@@ -86,6 +87,19 @@ class _AccountSheetState extends State<_AccountSheet> {
               ],
               if (snap.hasError) Text(errorText(l, snap.error!), style: TextStyle(color: c.error)),
               const SizedBox(height: 24),
+              if (widget.session.api != null) ...[
+                OutlinedButton.icon(
+                  onPressed: () {
+                    final server = widget.session.api!.baseUrl;
+                    final nav = Navigator.of(context);
+                    nav.pop();
+                    nav.push(MaterialPageRoute<void>(builder: (_) => HelpPage(server: server)));
+                  },
+                  icon: const Icon(Icons.help_outline),
+                  label: Text(l.helpButton),
+                ),
+                const SizedBox(height: 8),
+              ],
               OutlinedButton.icon(
                 onPressed: _signOut,
                 icon: const Icon(Icons.logout),

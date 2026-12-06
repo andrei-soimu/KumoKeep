@@ -153,5 +153,16 @@
   "deletedOn": "eliminato il {date}",
   "deleteForeverConfirm": "Eliminare definitivamente “{name}”? L’operazione non può essere annullata.",
   "restoredTo": "“{name}” ripristinato in {folder}",
-  "appVersionLabel": "KumoKeep {version}"
+  "appVersionLabel": "KumoKeep {version}",
+  "helpButton": "Guida",
+  "helpTitle": "Come funziona questa app",
+  "helpFiles": "In File c’è tutto ciò che hai in KumoKeep: apri un file in un’altra app, carica dal telefono, e rinomina, sposta o elimina con il menu accanto a ogni elemento. Gli elementi eliminati restano nel cestino per 30 giorni.",
+  "helpPhotos": "Foto mostra le tue foto, dalle più recenti. Attiva lì il backup delle foto per caricare da solo le foto che scatti. Le foto che hai già in KumoKeep non vengono mai caricate due volte.",
+  "helpBackground": "Su Android il backup funziona anche in background, circa ogni mezz’ora, se la batteria non è scarica. Su iPhone funziona mentre l’app è aperta.",
+  "helpNotes": "Note tiene tutte le note su questo telefono, così puoi leggerle e scriverle offline. Si sincronizzano quando torni online; se una nota è cambiata in due posti, si tengono entrambe le versioni.",
+  "helpPasswords": "Per le password usa l’app Bitwarden con l’indirizzo del server {address}.",
+  "helpDevices": "Questo telefono compare nella pagina Dispositivi dell’app web. Uscendo, viene rimosso da lì.",
+  "helpFullTitle": "Guida completa",
+  "helpFullBody": "La pagina Guida dell’app web spiega l’app web, questa app, l’app desktop e la cassaforte delle password.",
+  "helpOpenGuide": "Apri la guida nel browser"
 }
