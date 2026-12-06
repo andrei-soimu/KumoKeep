@@ -256,7 +256,10 @@ detail and the time. Writing never fails the action being audited.
 ## Web security
 
 - **Content-Security-Policy:** `default-src 'self'`, no inline scripts except
-  SvelteKit's bootstrap script, allowed by its SHA-256 hash. SvelteKit writes
+  SvelteKit's bootstrap script, allowed by its SHA-256 hash, and no inline
+  styles except the style attribute of SvelteKit's route announcer (for
+  screen readers), allowed by its hash with `'unsafe-hashes'`; the build
+  reads that hash from the installed SvelteKit. SvelteKit writes
   that policy as a `<meta>` tag at build time (`csp` in `web/vite.config.ts`);
   the server adds `frame-ancestors 'none'; object-src 'none'; base-uri 'none'`
   as a header. API responses get `default-src 'none'`.
