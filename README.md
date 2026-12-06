@@ -16,6 +16,22 @@ Bitwarden clients), in one lightweight Go binary. Design and decisions:
 | `api/openapi.yaml` | API contract |
 | `deploy/` | Dockerfile, Caddyfile |
 
+## Running it
+
+With Docker (amd64 or arm64), behind a reverse proxy with TLS such as Caddy
+(`deploy/Caddyfile`):
+
+```bash
+docker run -d --name kumokeep --restart unless-stopped \
+  -e KUMOKEEP_BASE_URL=https://cloud.example.com \
+  -p 127.0.0.1:8080:8080 -v kumokeep-data:/data \
+  ghcr.io/andrei-soimu/kumokeep:latest
+docker exec -it kumokeep kumokeep admin create --username admin --email you@example.com
+```
+
+Or with Compose: `deploy/compose.yaml`. `latest` is the newest release, `edge`
+the latest commit on `main`.
+
 ## Development
 
 Requires Go 1.26+ and Node 22+.

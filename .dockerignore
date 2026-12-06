@@ -1,0 +1,10 @@
+# Only server/ and web/ go into the image; keep the build context small.
+*
+!server/
+!web/
+server/bin/
+server/internal/web/dist/
+web/node_modules/
+web/build/
+web/.svelte-kit/
+**/testdata/fuzz/

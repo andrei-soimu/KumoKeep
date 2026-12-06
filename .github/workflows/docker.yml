@@ -1,0 +1,107 @@
+name: Docker image
+
+# Pull requests build the image to check the Dockerfile. Pushes to main
+# publish ghcr.io/andrei-soimu/kumokeep:edge, and version tags (v1.2.3)
+# publish :1.2.3, :1.2 and :latest, for linux/amd64 and linux/arm64.
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    paths:
+      - deploy/Dockerfile
+      - .dockerignore
+      - .github/workflows/docker.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: ghcr.io/andrei-soimu/kumokeep
+
+jobs:
+  image:
+    name: Build and publish
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write # push to ghcr.io
+      id-token: write # sign the build provenance
+      attestations: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # git describe for the version
+
+      - name: Version
+        id: version
+        run: echo "version=$(git describe --tags --always)" >> "$GITHUB_OUTPUT"
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/metadata-action@v5
+        id: meta
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=edge,enable={{is_default_branch}}
+            type=ref,event=pr
+          flavor: latest=auto
+
+      # Check the amd64 image starts and answers before publishing anything.
+      - name: Smoke test
+        run: |
+          docker buildx build --load -f deploy/Dockerfile -t kumokeep:test \
+            --build-arg VERSION=${{ steps.version.outputs.version }} \
+            --cache-from type=gha --cache-to type=gha,mode=max .
+          docker run --rm kumokeep:test version
+          docker run -d --name kk -p 127.0.0.1:8080:8080 kumokeep:test
+          for i in $(seq 30); do
+            [ "$(docker inspect -f '{{.State.Health.Status}}' kk)" = healthy ] && break
+            sleep 2
+          done
+          docker inspect -f '{{.State.Health.Status}}' kk | grep -qx healthy
+          curl -fsS http://127.0.0.1:8080/api/v1/health
+          curl -fsS http://127.0.0.1:8080/ | grep -q '<html'
+          docker exec kk sh -c 'command -v vipsthumbnail && command -v ffmpeg'
+          docker rm -f kk
+
+      - uses: docker/login-action@v3
+        if: github.event_name != 'pull_request'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: docker/build-push-action@v6
+        id: build
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          build-args: VERSION=${{ steps.version.outputs.version }}
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          push: ${{ github.event_name != 'pull_request' }}
+          load: false
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - uses: actions/attest-build-provenance@v2
+        if: github.event_name != 'pull_request'
+        with:
+          subject-name: ${{ env.IMAGE }}
+          subject-digest: ${{ steps.build.outputs.digest }}
+          push-to-registry: true

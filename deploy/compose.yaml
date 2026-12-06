@@ -1,0 +1,21 @@
+# Example Docker Compose file. Replace cloud.example.com with your domain and
+# put Caddy (deploy/Caddyfile) or another reverse proxy with TLS in front.
+#
+#   docker compose -f deploy/compose.yaml up -d
+#   docker compose -f deploy/compose.yaml exec kumokeep \
+#     kumokeep admin create --username admin --email you@example.com
+
+services:
+  kumokeep:
+    image: ghcr.io/andrei-soimu/kumokeep:latest
+    restart: unless-stopped
+    environment:
+      KUMOKEEP_BASE_URL: https://cloud.example.com
+    ports:
+      # Only the reverse proxy on this machine should reach it.
+      - 127.0.0.1:8080:8080
+    volumes:
+      - kumokeep-data:/data
+
+volumes:
+  kumokeep-data:

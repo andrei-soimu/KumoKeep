@@ -8,6 +8,7 @@ import (
 	"flag"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -40,6 +41,8 @@ Commands:
   admin reset-two-step --username NAME
                            Turn two-step sign-in off for a user who lost
                            every second step and recovery code
+  health                   Check that the server on KUMOKEEP_ADDR answers
+                           (for container health checks)
   version                  Print the version
 
 Configuration is read from KUMOKEEP_* environment variables; see docs/ARCHITECTURE.md.
@@ -58,6 +61,8 @@ func main() {
 		err = serve()
 	case "admin":
 		err = admin(args)
+	case "health":
+		err = health()
 	case "version":
 		fmt.Println(version)
 	case "help", "-h", "--help":
@@ -70,6 +75,32 @@ func main() {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
+}
+
+// health asks the local server for /api/v1/health, for HEALTHCHECK in the
+// Docker image (which has no curl).
+func health() error {
+	addr := os.Getenv("KUMOKEEP_ADDR")
+	if addr == "" {
+		addr = "127.0.0.1:8080"
+	}
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return fmt.Errorf("KUMOKEEP_ADDR: %w", err)
+	}
+	if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+		host = "127.0.0.1"
+	}
+	client := &http.Client{Timeout: 5 * time.Second}
+	resp, err := client.Get("http://" + net.JoinHostPort(host, port) + "/api/v1/health")
+	if err != nil {
+		return err
+	}
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("health: %s", resp.Status)
+	}
+	return nil
 }
 
 // setup loads config, builds the logger, opens the database and runs migrations.

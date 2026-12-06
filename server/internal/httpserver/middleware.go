@@ -168,6 +168,9 @@ func (s *Server) logRequests(next http.Handler) http.Handler {
 		start := time.Now()
 		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(rec, r)
+		if rec.status == http.StatusOK && r.URL.Path == "/api/v1/health" {
+			return // container health checks, every 30 s
+		}
 		// Never log query strings or share tokens: both can grant access.
 		s.log.Info("request", "method", r.Method, "path", redactPath(r.URL.Path), "status", rec.status,
 			"dur_ms", time.Since(start).Milliseconds(), "ip", s.clientIP(r))

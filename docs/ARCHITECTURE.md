@@ -1034,7 +1034,20 @@ Environment variables (a config file may be added later):
 ## Deployment
 
 - Run `kumokeep serve` behind Caddy (example in `deploy/Caddyfile`), or use the
-  distroless Docker image (`deploy/Dockerfile`).
+  Docker image (example in `deploy/compose.yaml`).
+- The image, `ghcr.io/andrei-soimu/kumokeep`, is built from `deploy/Dockerfile`
+  by `.github/workflows/docker.yml` for `linux/amd64` and `linux/arm64`:
+  - Tags: `1.2.3` and `1.2` for each version tag, `latest` for the newest
+    version, `edge` for the latest commit on `main`. Pull requests that change
+    the Dockerfile only build it.
+  - Alpine with `vipsthumbnail` and `ffmpeg` for photos. Runs as UID 65532 with
+    data in the `/data` volume. A bind-mounted folder must be writable by that
+    UID (`chown 65532:65532`).
+  - `HEALTHCHECK` runs `kumokeep health`, which asks the server's
+    `/api/v1/health`; successful health checks aren't logged.
+  - Before publishing, CI starts the amd64 image and checks that it turns
+    healthy and serves the web app. Each image carries an SBOM and signed
+    build provenance (`gh attestation verify oci://ghcr.io/andrei-soimu/kumokeep:latest --owner andrei-soimu`).
 - Back up with Litestream for `kumokeep.db` and restic for `users/`.
 
 ## Roadmap
@@ -1126,4 +1139,6 @@ Environment variables (a config file may be added later):
      They found three bugs, now fixed: desktop ignore patterns with
      non-ASCII characters never matched, and conflict copies and files
      restored into an occupied name could get names over 255 bytes.
-   - *Next:* publishing the Docker image.
+   - *Done:* publishing the Docker image to GitHub's container registry for
+     amd64 and arm64, with a health check and a Compose example (see
+     [Deployment](#deployment)).
