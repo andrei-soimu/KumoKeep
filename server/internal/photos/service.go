@@ -387,7 +387,7 @@ func scanPhoto(row interface{ Scan(...any) error }) (Photo, error) {
 
 // TimelineOptions selects a page of the timeline.
 type TimelineOptions struct {
-	Album   string // only this album's photos
+	Album   string // only this album's photos, in the album's order
 	NoAlbum bool   // only photos in no album
 	Cursor  string // from the previous page; '' for the newest
 	Limit   int
@@ -425,10 +425,13 @@ func (s *Service) Timeline(ctx context.Context, userID string, opt TimelineOptio
 	}
 	q := `SELECT ` + photoColumns + ` FROM photos p`
 	args := []any{}
+	byPosition := false // an album in the order its photos were added
 	if opt.Album != "" {
-		if _, err := s.album(ctx, userID, opt.Album); err != nil {
+		album, err := s.album(ctx, userID, opt.Album)
+		if err != nil {
 			return Page{}, err
 		}
+		byPosition = album.Sort == SortAdded
 		q += ` JOIN album_items a ON a.node_id = p.node_id AND a.album_id = ?`
 		args = append(args, opt.Album)
 	}
@@ -442,10 +445,18 @@ func (s *Service) Timeline(ctx context.Context, userID string, opt TimelineOptio
 		if err != nil {
 			return Page{}, err
 		}
-		q += ` AND (p.taken_ms < ? OR (p.taken_ms = ? AND p.node_id < ?))`
+		if byPosition {
+			q += ` AND (a.position > ? OR (a.position = ? AND p.node_id > ?))`
+		} else {
+			q += ` AND (p.taken_ms < ? OR (p.taken_ms = ? AND p.node_id < ?))`
+		}
 		args = append(args, ms, ms, id)
 	}
-	q += fmt.Sprintf(` ORDER BY p.taken_ms DESC, p.node_id DESC LIMIT %d`, limit+1)
+	if byPosition {
+		q += fmt.Sprintf(` ORDER BY a.position, p.node_id LIMIT %d`, limit+1)
+	} else {
+		q += fmt.Sprintf(` ORDER BY p.taken_ms DESC, p.node_id DESC LIMIT %d`, limit+1)
+	}
 	rows, err := s.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return Page{}, err
@@ -464,7 +475,16 @@ func (s *Service) Timeline(ctx context.Context, userID string, opt TimelineOptio
 	}
 	if len(page.Photos) > limit {
 		page.Photos = page.Photos[:limit]
-		page.Next = encodeCursor(page.Photos[limit-1])
+		last := page.Photos[limit-1]
+		page.Next = encodeCursor(last)
+		if byPosition { // the same form, with the position for the time
+			var pos int64
+			if err := s.db.QueryRowContext(ctx, `SELECT position FROM album_items WHERE album_id = ? AND node_id = ?`,
+				opt.Album, last.ID).Scan(&pos); err != nil {
+				return Page{}, err
+			}
+			page.Next = strconv.FormatInt(pos, 10) + "." + last.ID
+		}
 	}
 	page.Processing, err = s.jobs.Pending(ctx, JobKind, userID)
 	return page, err

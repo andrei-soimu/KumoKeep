@@ -19,6 +19,8 @@ export class UploadTask {
 	existingVersion = 0;
 	url: string | null = null;
 	xhr: XMLHttpRequest | null = null;
+	/** The file made, once done. */
+	nodeId = '';
 
 	constructor(
 		readonly file: File,
@@ -65,7 +67,8 @@ async function create(t: UploadTask): Promise<boolean> {
 	}
 	if (res.status !== 201) throw await errorFromResponse(res);
 	t.url = res.headers.get('Location');
-	return res.headers.has('Kumokeep-Node-Id'); // an empty file is complete at once
+	t.nodeId = res.headers.get('Kumokeep-Node-Id') ?? '';
+	return t.nodeId !== ''; // an empty file is complete at once
 }
 
 async function head(t: UploadTask): Promise<number> {
@@ -91,6 +94,7 @@ function patch(t: UploadTask, offset: number): Promise<number> {
 		xhr.upload.onprogress = (e) => (t.sent = offset + e.loaded);
 		xhr.onload = async () => {
 			if (xhr.status === 204) {
+				t.nodeId = xhr.getResponseHeader('Kumokeep-Node-Id') ?? ''; // on the last chunk
 				resolve(Number(xhr.getResponseHeader('Upload-Offset')));
 			} else {
 				reject(
@@ -158,11 +162,43 @@ async function run(t: UploadTask): Promise<void> {
 	}
 }
 
+/**
+ * Files added together, with something to do with them once uploaded (add
+ * them to an album). It gets them in the order they were added, each once:
+ * a file still uploading holds back those after it; one that failed or
+ * waits on a name conflict doesn't, and follows if it's done later.
+ */
+class Batch {
+	private passed = new Set<UploadTask>();
+	private chain: Promise<unknown> = Promise.resolve();
+
+	constructor(
+		readonly tasks: UploadTask[],
+		private readonly then: (done: UploadTask[]) => Promise<unknown>
+	) {}
+
+	settle() {
+		const ready: UploadTask[] = [];
+		for (const t of this.tasks) {
+			if (t.status === 'queued' || t.status === 'uploading') break;
+			if (t.status === 'done' && t.nodeId && !this.passed.has(t)) {
+				this.passed.add(t);
+				ready.push(t);
+			}
+		}
+		if (ready.length) this.chain = this.chain.then(() => this.then(ready)).catch(() => {});
+	}
+}
+
 class Uploads {
 	tasks = $state<UploadTask[]>([]);
+	private batches: Batch[] = [];
 
-	add(files: Iterable<File>, parentId: string) {
-		for (const f of files) this.tasks.push(new UploadTask(f, parentId));
+	/** Queues files; then, if given, gets them once uploaded (see Batch). */
+	add(files: Iterable<File>, parentId: string, then?: (done: UploadTask[]) => Promise<unknown>) {
+		const added = [...files].map((f) => new UploadTask(f, parentId));
+		this.tasks.push(...added);
+		if (then) this.batches.push(new Batch(this.tasks.slice(-added.length), then));
 		this.pump();
 	}
 
@@ -172,8 +208,17 @@ class Uploads {
 			if (running >= PARALLEL) break;
 			if (t.status !== 'queued') continue;
 			running++;
-			run(t).finally(() => this.pump());
+			run(t).finally(() => {
+				this.settle();
+				this.pump();
+			});
 		}
+	}
+
+	private settle() {
+		for (const b of this.batches) b.settle();
+		// A batch with nothing left to wait for is finished.
+		this.batches = this.batches.filter((b) => b.tasks.some((t) => t.status !== 'done' && t.status !== 'cancelled' && this.tasks.includes(t)));
 	}
 
 	/** Overwrite the existing file (after a conflict). */
@@ -193,10 +238,12 @@ class Uploads {
 		t.xhr?.abort();
 		if (t.url) fetch(t.url, { method: 'DELETE', credentials: 'same-origin', headers: tusHeaders }).catch(() => {});
 		t.url = null;
+		this.settle();
 	}
 
 	dismiss(t: UploadTask) {
 		this.tasks = this.tasks.filter((x) => x !== t);
+		this.settle();
 	}
 
 	clearFinished() {

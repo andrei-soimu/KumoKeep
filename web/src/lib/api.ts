@@ -301,9 +301,13 @@ export type Album = {
 	name: string;
 	count: number;
 	cover_id: string | null;
+	/** added: in the order added, the first first; taken: newest first. */
+	sort: AlbumSort;
 	created_at: string;
 	updated_at: string;
 };
+
+export type AlbumSort = 'added' | 'taken';
 
 export type VaultStatus = {
 	enabled: boolean;
@@ -580,7 +584,7 @@ export const api = {
 		list: () => request<{ albums: Album[] }>('GET', '/albums'),
 		get: (id: string) => request<Album>('GET', `/albums/${enc(id)}`),
 		create: (name: string) => request<Album>('POST', '/albums', { name }),
-		update: (id: string, changes: { name?: string; cover_id?: string }) =>
+		update: (id: string, changes: { name?: string; cover_id?: string; sort?: AlbumSort }) =>
 			request<Album>('PATCH', `/albums/${enc(id)}`, changes),
 		remove: (id: string) => request<void>('DELETE', `/albums/${enc(id)}`),
 		addPhotos: (id: string, ids: string[]) => request<Album>('POST', `/albums/${enc(id)}/photos`, { ids }),

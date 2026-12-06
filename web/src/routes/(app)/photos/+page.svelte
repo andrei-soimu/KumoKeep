@@ -9,6 +9,7 @@
 		onChange,
 		uploads,
 		type Album,
+		type AlbumSort,
 		type Photo
 	} from '#lib';
 	import PhotoGrid from '#lib/PhotoGrid.svelte';
@@ -137,13 +138,39 @@
 		lastToggled = id;
 	}
 
+	/** Uploads into this month's folder; from an album, into the album too,
+	 * in the order picked (the upload queue adds them, so leaving the page
+	 * doesn't stop it). */
 	async function upload(list: FileList | null | undefined) {
 		// Copy now: clearing the input (right after this is called) empties the list.
 		const files = Array.from(list ?? []);
 		if (!files.length) return;
+		const into = view === 'album' ? albumId : '';
 		try {
 			const folder = await api.photos.uploadFolder();
-			uploads.add(files, folder.id);
+			uploads.add(
+				files,
+				folder.id,
+				into
+					? async (done) => {
+							const a = await api.albums.addPhotos(into, done.map((t) => t.nodeId));
+							if (albumId === into) {
+								album = a;
+								load(true);
+							}
+						}
+					: undefined
+			);
+		} catch (err) {
+			error = errorMessage(err);
+		}
+	}
+
+	async function setSort(sort: AlbumSort) {
+		if (!album || album.sort === sort) return;
+		try {
+			album = await api.albums.update(album.id, { sort });
+			load();
 		} catch (err) {
 			error = errorMessage(err);
 		}
@@ -280,34 +307,44 @@
 			<span class="muted small">{m.photos_processing({ count: processing })}</span>
 		{/if}
 		{#if view === 'album' && album && !renaming}
+			<label class="sort">
+				<span class="sr-only">{m.photos_sort_label()}</span>
+				<select class="select small" value={album.sort} onchange={(e) => setSort(e.currentTarget.value as AlbumSort)}>
+					<option value="added">{m.photos_sort_added()}</option>
+					<option value="taken">{m.photos_sort_taken()}</option>
+				</select>
+			</label>
 			<button type="button" class="btn" onclick={() => ((renameValue = album?.name ?? ''), (renaming = true))}>
 				<Icon name="edit" size={16} />{m.photos_rename_album()}
 			</button>
 			<button type="button" class="btn" onclick={() => (confirmDelete = !confirmDelete)}>
 				<Icon name="trash" size={16} />{m.photos_delete_album()}
 			</button>
+			<button type="button" class="btn btn-primary" title={m.photos_upload_to_album()} onclick={() => fileInput?.click()}>
+				<Icon name="upload" size={16} />{m.photos_upload()}
+			</button>
 		{:else if view === 'albums'}
 			<button type="button" class="btn btn-primary" onclick={() => (creatingAlbum = true)}>
 				<Icon name="plus" size={16} />{m.photos_new_album()}
 			</button>
-		{:else}
+		{:else if view === 'timeline'}
 			<button type="button" class="btn btn-primary" onclick={() => fileInput?.click()}>
 				<Icon name="upload" size={16} />{m.photos_upload()}
 			</button>
-			<input
-				bind:this={fileInput}
-				class="sr-only"
-				type="file"
-				accept="image/*,video/*,.heic,.heif"
-				multiple
-				tabindex="-1"
-				aria-hidden="true"
-				onchange={(e) => {
-					upload(e.currentTarget.files);
-					e.currentTarget.value = '';
-				}}
-			/>
 		{/if}
+		<input
+			bind:this={fileInput}
+			class="sr-only"
+			type="file"
+			accept="image/*,video/*,.heic,.heif"
+			multiple
+			tabindex="-1"
+			aria-hidden="true"
+			onchange={(e) => {
+				upload(e.currentTarget.files);
+				e.currentTarget.value = '';
+			}}
+		/>
 	</header>
 
 	{#if confirmDelete && album}
@@ -358,7 +395,7 @@
 				{/if}
 			</div>
 		{/if}
-		<PhotoGrid {photos} {selected} onopen={(i) => (viewing = i)} ontoggle={toggle} onmore={next ? more : undefined} />
+		<PhotoGrid {photos} {selected} grouped={view !== 'album' || album?.sort !== 'added'} onopen={(i) => (viewing = i)} ontoggle={toggle} onmore={next ? more : undefined} />
 	{/if}
 </section>
 

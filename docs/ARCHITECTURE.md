@@ -550,13 +550,19 @@ into translated messages:
   any time: missing thumbnails are made again.
 - Albums are stored in SQLite and reference files by node id, so they don't
   duplicate data and survive renames and moves; a photo moved out of
-  `/Photos` drops out of albums until it comes back. Covers are chosen or
-  the newest photo.
+  `/Photos` drops out of albums until it comes back. An album keeps its
+  photos in the order they were added (a position each, new ones after the
+  rest, in the order given), shown without month headings; it can be set
+  to sort by date taken instead. The cover is chosen, else the first photo
+  in the album's order.
 - Web app: timeline grouped by month with infinite scroll, a viewer (arrow
   keys, video playback, details, map link), multi-select (shift-click for a
   range) to add to albums, remove or trash with undo, albums, a filter for
   the photos in no album (`?no_album=true`), to sort them into albums, and
-  uploads into `Photos/<year>/<month>/`.
+  uploads into `Photos/<year>/<month>/`. Uploading from an album also adds
+  the photos to it, in the order picked: the upload queue does it as files
+  finish (one still uploading holds back those after it, so a large first
+  photo stays first), and keeps going if the user leaves the page.
 - The desktop client syncs `Photos/` **two-way** to a local folder, like any other
   folder. Thumbnails and the photo index are server-side only and never synced.
 - The mobile app backs up the phone's photos into `Photos/<year>/<month>/`

@@ -1317,7 +1317,7 @@ paths:
         their metadata and made thumbnails (`processing` counts them).
       tags: [photos]
       parameters:
-        - { name: album, in: query, schema: { type: string, format: uuid }, description: Only this album's photos. }
+        - { name: album, in: query, schema: { type: string, format: uuid }, description: "Only this album's photos, in its order (`sort`)." }
         - { name: no_album, in: query, schema: { type: boolean }, description: Only photos in no album; not with `album`. }
         - { name: cursor, in: query, schema: { type: string }, description: '`next` from the previous page.' }
         - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 500, default: 200 } }
@@ -1454,7 +1454,7 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
     patch:
       operationId: updateAlbum
-      summary: Rename an album or choose its cover
+      summary: Rename an album, choose its cover or its order
       tags: [photos]
       requestBody:
         required: true
@@ -1464,7 +1464,8 @@ paths:
               type: object
               properties:
                 name: { type: string, maxLength: 50 }
-                cover_id: { type: string, description: "A photo in the album; '' to go back to the newest." }
+                cover_id: { type: string, description: "A photo in the album; '' to go back to the first." }
+                sort: { type: string, enum: [added, taken] }
       responses:
         "200":
           description: The album
@@ -1483,7 +1484,7 @@ paths:
     parameters: [{ name: id, in: path, required: true, schema: { type: string, format: uuid } }]
     post:
       operationId: addToAlbum
-      summary: Add photos to an album
+      summary: Add photos to an album, after those in it, in the order given
       tags: [photos]
       requestBody:
         required: true
@@ -2549,12 +2550,19 @@ components:
 
     Album:
       type: object
-      required: [id, name, count, cover_id, created_at, updated_at]
+      required: [id, name, count, cover_id, sort, created_at, updated_at]
       properties:
         id: { type: string, format: uuid }
         name: { type: string }
         count: { type: integer, description: Its photos still under /Photos. }
-        cover_id: { type: [string, "null"], format: uuid, description: The chosen cover, else the newest photo. }
+        cover_id: { type: [string, "null"], format: uuid, description: The chosen cover, else the first photo in the album's order. }
+        sort:
+          type: string
+          enum: [added, taken]
+          description: |
+            How the album's photos are listed: `added`, in the order they
+            were added (the first first; new albums), or `taken`, newest
+            first like the timeline.
         created_at: { type: string, format: date-time }
         updated_at: { type: string, format: date-time }
 

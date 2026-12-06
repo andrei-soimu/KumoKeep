@@ -1,5 +1,6 @@
 <script lang="ts">
-	// Photos as a grid of square tiles, grouped by the month they were taken.
+	// Photos as a grid of square tiles, grouped by the month they were taken
+	// unless grouped is false (an album in the order its photos were added).
 	import Icon from './Icon.svelte';
 	import { api, type Photo } from './api';
 	import { getLocale, photoDate } from './i18n';
@@ -10,9 +11,11 @@
 		selected,
 		onopen,
 		ontoggle,
-		onmore
+		onmore,
+		grouped = true
 	}: {
 		photos: Photo[];
+		grouped?: boolean;
 		selected: Set<string>;
 		onopen: (index: number) => void;
 		ontoggle: (id: string, range: boolean) => void;
@@ -21,6 +24,7 @@
 	} = $props();
 
 	const groups = $derived.by(() => {
+		if (!grouped) return [{ key: 'all', label: '', items: photos.map((photo, index) => ({ photo, index })) }];
 		const locale = getLocale();
 		const out: { key: string; label: string; items: { photo: Photo; index: number }[] }[] = [];
 		photos.forEach((photo, index) => {
@@ -61,7 +65,7 @@
 
 {#each groups as g (g.key)}
 	<section class="month">
-		<h2>{g.label}</h2>
+		{#if g.label}<h2>{g.label}</h2>{/if}
 		<ul class="grid" aria-label={m.photos_grid_label()}>
 			{#each g.items as { photo: p, index } (p.id)}
 				{@const url = src(p)}

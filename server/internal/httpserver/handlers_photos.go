@@ -165,12 +165,13 @@ type albumDTO struct {
 	Name      string    `json:"name"`
 	Count     int       `json:"count"`
 	CoverID   *string   `json:"cover_id"`
+	Sort      string    `json:"sort"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
 func toAlbumDTO(a photos.Album) albumDTO {
-	d := albumDTO{ID: a.ID, Name: a.Name, Count: a.Count, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
+	d := albumDTO{ID: a.ID, Name: a.Name, Count: a.Count, Sort: a.Sort, CreatedAt: a.CreatedAt, UpdatedAt: a.UpdatedAt}
 	if a.CoverID != "" {
 		d.CoverID = &a.CoverID
 	}
@@ -218,11 +219,12 @@ func (s *Server) handleUpdateAlbum(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Name    *string `json:"name"`
 		CoverID *string `json:"cover_id"`
+		Sort    *string `json:"sort"`
 	}
 	if !decodeJSON(w, r, &req) {
 		return
 	}
-	a, err := s.photos.UpdateAlbum(r.Context(), currentUser(r), r.PathValue("id"), photos.AlbumChanges{Name: req.Name, CoverID: req.CoverID})
+	a, err := s.photos.UpdateAlbum(r.Context(), currentUser(r), r.PathValue("id"), photos.AlbumChanges{Name: req.Name, CoverID: req.CoverID, Sort: req.Sort})
 	if err != nil {
 		s.fail(w, r, err)
 		return

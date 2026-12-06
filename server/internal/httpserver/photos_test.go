@@ -142,10 +142,39 @@ func TestPhotosFlow(t *testing.T) {
 	if r := e.do(t, "POST", "/api/v1/albums", `{"name":""}`, nil); decodeError(t, r).Error != "invalid_album_name" {
 		t.Fatalf("empty name: %d", r.StatusCode)
 	}
+	// In the order added, the first the cover; the trip photo was taken
+	// before the screenshot, which has only its upload time.
 	add := `{"ids":["` + tripID + `","` + plainID + `"]}`
-	if a := decodeJSONBody[albumDTO](t, e.do(t, "POST", "/api/v1/albums/"+album.ID+"/photos", add, nil)); a.Count != 2 || a.CoverID == nil || *a.CoverID != plainID {
+	if a := decodeJSONBody[albumDTO](t, e.do(t, "POST", "/api/v1/albums/"+album.ID+"/photos", add, nil)); a.Count != 2 || a.CoverID == nil || *a.CoverID != tripID || a.Sort != "added" {
 		t.Fatalf("add: %+v", a)
 	}
+	order := func(query string) []string {
+		var ids []string
+		for _, p := range e.timeline(t, "?album="+album.ID+query).Photos {
+			ids = append(ids, p.ID)
+		}
+		return ids
+	}
+	// Adding again keeps the place; a page at a time follows the order.
+	e.do(t, "POST", "/api/v1/albums/"+album.ID+"/photos", `{"ids":["`+tripID+`"]}`, nil)
+	page1 := e.timeline(t, "?album="+album.ID+"&limit=1")
+	if got := order(""); !slices.Equal(got, []string{tripID, plainID}) || page1.Next == nil || page1.Photos[0].ID != tripID {
+		t.Fatalf("order added: %v, first page %+v", got, page1)
+	}
+	if got := order("&limit=1&cursor=" + *page1.Next); !slices.Equal(got, []string{plainID}) {
+		t.Fatalf("second page: %v", got)
+	}
+	// By date taken: newest first, and the cover follows.
+	if a := decodeJSONBody[albumDTO](t, e.do(t, "PATCH", "/api/v1/albums/"+album.ID, `{"sort":"taken"}`, nil)); a.Sort != "taken" || *a.CoverID != plainID {
+		t.Fatalf("sort by taken: %+v", a)
+	}
+	if got := order(""); !slices.Equal(got, []string{plainID, tripID}) {
+		t.Fatalf("order taken: %v", got)
+	}
+	if r := e.do(t, "PATCH", "/api/v1/albums/"+album.ID, `{"sort":"name"}`, nil); r.StatusCode != http.StatusBadRequest {
+		t.Fatalf("bad sort: %d", r.StatusCode)
+	}
+	e.do(t, "PATCH", "/api/v1/albums/"+album.ID, `{"sort":"added"}`, nil)
 	if r := e.do(t, "POST", "/api/v1/albums/"+album.ID+"/photos", `{"ids":["`+folder.ID+`"]}`, nil); decodeError(t, r).Error != "not_a_photo" {
 		t.Fatalf("add a folder: %d", r.StatusCode)
 	}

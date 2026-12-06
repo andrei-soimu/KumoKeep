@@ -28,13 +28,21 @@ var (
 		Msg: "an album needs a name of at most 100 characters"}
 	ErrTooManyAlbums = &apperr.Error{Code: "too_many_albums", Params: map[string]any{"max": maxAlbums}, Msg: "too many albums"}
 	ErrTooManyPhotos = &apperr.Error{Code: "bad_request", Field: "ids", Msg: "at most 1000 photos at once"}
+	ErrInvalidSort   = &apperr.Error{Code: "bad_request", Field: "sort", Msg: `sort is "added" or "taken"`}
+)
+
+// How an album orders its photos.
+const (
+	SortAdded = "added" // in the order they were added, the first first
+	SortTaken = "taken" // by date taken, newest first, like the timeline
 )
 
 type Album struct {
 	ID        string
 	Name      string
 	Count     int
-	CoverID   string // the chosen cover, else the newest photo; '' if empty
+	CoverID   string // the chosen cover, else the first photo as sorted; '' if empty
+	Sort      string // SortAdded or SortTaken
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -47,17 +55,18 @@ func albumName(name string) (string, error) {
 	return name, nil
 }
 
-const albumColumns = `a.id, a.name, a.created_at, a.updated_at,
+const albumColumns = `a.id, a.name, a.sort, a.created_at, a.updated_at,
 	(SELECT count(*) FROM album_items i JOIN photos p ON p.node_id = i.node_id WHERE i.album_id = a.id),
 	COALESCE((SELECT p.node_id FROM photos p WHERE p.node_id = a.cover_node_id
 		AND EXISTS (SELECT 1 FROM album_items i WHERE i.album_id = a.id AND i.node_id = p.node_id)),
 		(SELECT p.node_id FROM album_items i JOIN photos p ON p.node_id = i.node_id
-		 WHERE i.album_id = a.id ORDER BY p.taken_ms DESC, p.node_id DESC LIMIT 1), '')`
+		 WHERE i.album_id = a.id
+		 ORDER BY CASE WHEN a.sort = 'taken' THEN -p.taken_ms ELSE i.position END, p.node_id LIMIT 1), '')`
 
 func scanAlbum(row interface{ Scan(...any) error }) (Album, error) {
 	var a Album
 	var created, updated int64
-	err := row.Scan(&a.ID, &a.Name, &created, &updated, &a.Count, &a.CoverID)
+	err := row.Scan(&a.ID, &a.Name, &a.Sort, &created, &updated, &a.Count, &a.CoverID)
 	a.CreatedAt, a.UpdatedAt = time.Unix(created, 0).UTC(), time.Unix(updated, 0).UTC()
 	return a, err
 }
@@ -124,6 +133,7 @@ func (s *Service) CreateAlbum(ctx context.Context, userID, name string) (Album, 
 type AlbumChanges struct {
 	Name    *string
 	CoverID *string // '' clears the chosen cover
+	Sort    *string // SortAdded or SortTaken
 }
 
 func (s *Service) UpdateAlbum(ctx context.Context, userID, id string, c AlbumChanges) (Album, error) {
@@ -137,6 +147,14 @@ func (s *Service) UpdateAlbum(ctx context.Context, userID, id string, c AlbumCha
 			return Album{}, err
 		}
 		if _, err := s.db.ExecContext(ctx, `UPDATE albums SET name = ?, updated_at = ? WHERE id = ?`, name, now, id); err != nil {
+			return Album{}, err
+		}
+	}
+	if c.Sort != nil {
+		if *c.Sort != SortAdded && *c.Sort != SortTaken {
+			return Album{}, ErrInvalidSort
+		}
+		if _, err := s.db.ExecContext(ctx, `UPDATE albums SET sort = ?, updated_at = ? WHERE id = ?`, *c.Sort, now, id); err != nil {
 			return Album{}, err
 		}
 	}
@@ -172,8 +190,9 @@ func (s *Service) DeleteAlbum(ctx context.Context, userID, id string) error {
 	return nil
 }
 
-// AddToAlbum adds photos (ids already in it are fine). Every id must be one
-// of the user's photos.
+// AddToAlbum adds photos, after those already in it and in the order
+// given (ids already in it keep their place). Every id must be one of the
+// user's photos.
 func (s *Service) AddToAlbum(ctx context.Context, userID, albumID string, ids []string) (Album, error) {
 	return s.changeItems(ctx, userID, albumID, ids, true)
 }
@@ -208,7 +227,8 @@ func (s *Service) changeItems(ctx context.Context, userID, albumID string, ids [
 			if !ok {
 				return Album{}, ErrNotAPhoto
 			}
-			_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO album_items (album_id, node_id, added_at) VALUES (?, ?, ?)`, albumID, id, now)
+			_, err = tx.ExecContext(ctx, `INSERT OR IGNORE INTO album_items (album_id, node_id, added_at, position)
+				VALUES (?, ?, ?, (SELECT COALESCE(MAX(position), 0) + 1 FROM album_items WHERE album_id = ?))`, albumID, id, now, albumID)
 		} else {
 			_, err = tx.ExecContext(ctx, `DELETE FROM album_items WHERE album_id = ? AND node_id = ?`, albumID, id)
 		}
