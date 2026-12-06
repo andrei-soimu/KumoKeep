@@ -1,3 +1,5 @@
+import 'dart:typed_data';
+
 import 'client.dart';
 
 /// A note as the server indexes it (noteDTO).
@@ -77,6 +79,13 @@ class NotesApi {
   Future<int> rename(String id, int version, String name) async {
     final j = await api.sendJson('PATCH', '/files/$id', {'name': name}, headers: {'If-Match': '"$version"'});
     return (j['version'] as num).toInt();
+  }
+
+  /// An image the note links to (relative [path]), for the preview.
+  Future<Uint8List> attachment(String id, String path) async {
+    final resp = await api.authed((h) => api.httpClient.get(api.url('/notes/$id/attachment', {'path': path}), headers: h));
+    if (resp.statusCode != 200) throw ApiClient.errorOf(resp);
+    return resp.bodyBytes;
   }
 
   /// Moves the note to the trash.

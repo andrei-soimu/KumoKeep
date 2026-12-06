@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 
 import '../api/client.dart';
 import '../api/notes_api.dart';
+import 'attachments.dart';
 
 /// A note on the phone: its text is in a file of its own, the rest here.
 class LocalNote {
@@ -100,6 +101,9 @@ class NotesStore extends ChangeNotifier {
   NotesStore(this.api, this.dir, {this.conflictTitle = defaultConflictTitle});
 
   final NotesApi api;
+
+  /// Images the notes link to, for the preview.
+  late final NoteAttachments attachments = NoteAttachments(api);
 
   /// Where the notes are kept.
   final Directory dir;

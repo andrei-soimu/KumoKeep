@@ -73,7 +73,7 @@
       }
     }
   },
-  "trashConfirmBody": "You can restore it from the Trash in the web app for 30 days.",
+  "trashConfirmBody": "You can restore it from the Trash for 30 days.",
   "movedToTrash": "Moved “{name}” to the trash",
   "@movedToTrash": {
     "placeholders": {
@@ -290,6 +290,69 @@
         "type": "String"
       },
       "date": {
+        "type": "String"
+      }
+    }
+  },
+  "editNote": "Edit",
+  "previewNote": "Preview",
+  "moveTo": "Move to…",
+  "moveHere": "Move here",
+  "noFoldersHere": "No folders here.",
+  "moveTitle": "Move “{name}”",
+  "@moveTitle": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "movedTo": "Moved “{name}” to {folder}",
+  "@movedTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "folder": {
+        "type": "String"
+      }
+    }
+  },
+  "trashTitle": "Trash",
+  "trashEmpty": "The trash is empty.",
+  "restore": "Restore",
+  "deleteForever": "Delete forever",
+  "trashIntro": "Items in the trash are deleted forever after {days, plural, =1{1 day} other{{days} days}}. Until then they still count towards your storage.",
+  "@trashIntro": {
+    "placeholders": {
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "deletedOn": "deleted {date}",
+  "@deletedOn": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "deleteForeverConfirm": "Delete “{name}” forever? This can’t be undone.",
+  "@deleteForeverConfirm": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "restoredTo": "“{name}” restored to {folder}",
+  "@restoredTo": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      },
+      "folder": {
         "type": "String"
       }
     }

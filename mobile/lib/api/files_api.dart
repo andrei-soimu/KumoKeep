@@ -26,9 +26,28 @@ class FilesApi {
   Future<Node> rename(Node node, String name) async => Node.fromJson(
       await api.sendJson('PATCH', '/files/${node.id}', {'name': name}, headers: {'If-Match': '"${node.version}"'}));
 
+  /// Moves [node] into [folderId]; fails with version_conflict if it changed
+  /// meanwhile, name_taken if the folder has something by that name.
+  Future<Node> move(Node node, String folderId) async => Node.fromJson(await api
+      .sendJson('PATCH', '/files/${node.id}', {'parent_id': folderId}, headers: {'If-Match': '"${node.version}"'}));
+
   /// Moves [node] to the trash.
   Future<void> trash(Node node) async {
     await api.sendJson('DELETE', '/files/${node.id}', null, headers: {'If-Match': '"${node.version}"'});
+  }
+
+  Future<List<TrashItem>> listTrash() async {
+    final j = await api.getJson('/trash');
+    return [for (final it in j['items'] as List) TrashItem.fromJson(it as Map<String, dynamic>)];
+  }
+
+  /// Restores an item to where it was (the top if that folder is gone; a
+  /// taken name gets a number).
+  Future<Node> restore(String id) async => Node.fromJson(await api.sendJson('POST', '/trash/$id/restore', null));
+
+  /// Deletes an item in the trash for good.
+  Future<void> purge(String id) async {
+    await api.sendJson('DELETE', '/trash/$id', null);
   }
 
   Future<Me> me() async => Me.fromJson(await api.getJson('/me'));

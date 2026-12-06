@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../l10n/gen/app_localizations.dart';
 import 'notes_page.dart' show NotesSyncButton, confirmDeleteNote;
+import 'markdown_view.dart';
 import 'notes_store.dart';
 
 /// Edits a note's title and Markdown. Every change is kept on the phone at
@@ -28,6 +29,9 @@ class _NoteEditorState extends State<NoteEditor> {
   final _titleFocus = FocusNode();
   final _textFocus = FocusNode();
   Timer? _typing;
+
+  /// Showing the rendered Markdown; existing notes open this way.
+  late bool _preview = !widget.isNew && _text.text.trim().isNotEmpty;
   StreamSubscription<String>? _replaced;
   bool _gone = false;
 
@@ -63,7 +67,10 @@ class _NoteEditorState extends State<NoteEditor> {
   /// then this phone's text is in a copy).
   void _reload() {
     final text = widget.store.text(widget.noteKey);
-    if (_text.text != text) _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+    if (_text.text != text) {
+      _text.value = TextEditingValue(text: text, selection: TextSelection.collapsed(offset: text.length));
+      if (_preview) setState(() {});
+    }
     final title = _note?.title ?? '';
     if (!_titleFocus.hasFocus && _title.text != title) _title.text = title;
   }
@@ -109,6 +116,32 @@ class _NoteEditorState extends State<NoteEditor> {
     }
   }
 
+  void _togglePreview() {
+    if (!_preview) _saveText();
+    setState(() => _preview = !_preview);
+    if (!_preview) _textFocus.requestFocus();
+  }
+
+  Widget _previewBody(AppLocalizations l) {
+    final id = _note?.id;
+    if (_text.text.trim().isEmpty) {
+      return Center(
+        child: TextButton.icon(
+          onPressed: _togglePreview,
+          icon: const Icon(Icons.edit_outlined),
+          label: Text(l.editNote),
+        ),
+      );
+    }
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(16, 16, 16, 32),
+      child: MarkdownView(
+        markdown: _text.text,
+        loadImage: id == null ? null : (src) => widget.store.attachments.get(id, src),
+      ),
+    );
+  }
+
   Future<void> _delete() async {
     final n = _note;
     if (n == null || !await confirmDeleteNote(context, n)) return;
@@ -133,54 +166,66 @@ class _NoteEditorState extends State<NoteEditor> {
         appBar: AppBar(
           title: Text(n?.notebook.isNotEmpty == true ? n!.notebook : l.notesTitle, style: t.titleMedium),
           actions: [
+            IconButton(
+              tooltip: _preview ? l.editNote : l.previewNote,
+              icon: Icon(_preview ? Icons.edit_outlined : Icons.visibility_outlined),
+              onPressed: _togglePreview,
+            ),
             NotesSyncButton(store: widget.store),
             IconButton(tooltip: l.moveToTrash, icon: const Icon(Icons.delete_outline), onPressed: _delete),
           ],
         ),
         body: SafeArea(
-          child: Column(children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
-              child: TextField(
-                controller: _title,
-                focusNode: _titleFocus,
-                readOnly: n?.titleEditable == false,
-                style: t.headlineSmall,
-                decoration: InputDecoration(border: InputBorder.none, hintText: l.titleLabel),
-                textInputAction: TextInputAction.next,
-                onSubmitted: (_) => _textFocus.requestFocus(),
-                maxLines: 1,
-              ),
-            ),
-            if (n != null && n.tags.isNotEmpty)
+          child: Column(
+            children: [
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                child: Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: Wrap(spacing: 6, children: [
-                    for (final tag in n.tags) Chip(label: Text('#$tag'), visualDensity: VisualDensity.compact),
-                  ]),
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 0),
+                child: TextField(
+                  controller: _title,
+                  focusNode: _titleFocus,
+                  readOnly: n?.titleEditable == false,
+                  style: t.headlineSmall,
+                  decoration: InputDecoration(border: InputBorder.none, hintText: l.titleLabel),
+                  textInputAction: TextInputAction.next,
+                  onSubmitted: (_) => _textFocus.requestFocus(),
+                  maxLines: 1,
                 ),
               ),
-            const Divider(height: 1),
-            Expanded(
-              child: TextField(
-                controller: _text,
-                focusNode: _textFocus,
-                onChanged: _onTyping,
-                maxLines: null,
-                expands: true,
-                textAlignVertical: TextAlignVertical.top,
-                keyboardType: TextInputType.multiline,
-                style: t.bodyLarge?.copyWith(height: 1.4),
-                decoration: InputDecoration(
-                  border: InputBorder.none,
-                  contentPadding: const EdgeInsets.all(16),
-                  hintText: l.noteHint,
+              if (n != null && n.tags.isNotEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Wrap(
+                      spacing: 6,
+                      children: [
+                        for (final tag in n.tags) Chip(label: Text('#$tag'), visualDensity: VisualDensity.compact),
+                      ],
+                    ),
+                  ),
                 ),
+              const Divider(height: 1),
+              Expanded(
+                child: _preview
+                    ? _previewBody(l)
+                    : TextField(
+                        controller: _text,
+                        focusNode: _textFocus,
+                        onChanged: _onTyping,
+                        maxLines: null,
+                        expands: true,
+                        textAlignVertical: TextAlignVertical.top,
+                        keyboardType: TextInputType.multiline,
+                        style: t.bodyLarge?.copyWith(height: 1.4),
+                        decoration: InputDecoration(
+                          border: InputBorder.none,
+                          contentPadding: const EdgeInsets.all(16),
+                          hintText: l.noteHint,
+                        ),
+                      ),
               ),
-            ),
-          ]),
+            ],
+          ),
         ),
       ),
     );

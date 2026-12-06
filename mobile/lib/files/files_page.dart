@@ -13,6 +13,8 @@ import '../auth/session.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../ui/format.dart';
 import 'account_sheet.dart';
+import 'move_page.dart';
+import 'trash_page.dart';
 import 'uploads.dart';
 import 'uploads_sheet.dart';
 
@@ -167,6 +169,16 @@ class _FolderPageState extends State<FolderPage> {
     await _change(() => _files.rename(n, name));
   }
 
+  Future<void> _move(Node n) async {
+    final l = AppLocalizations.of(context);
+    final to = await Navigator.of(context, rootNavigator: true).push<Node>(MaterialPageRoute(
+      fullscreenDialog: true,
+      builder: (_) => MovePage(files: _files, node: n),
+    ));
+    if (to == null) return;
+    await _change(() => _files.move(n, to.id), done: l.movedTo(n.name, to.parentId == null ? l.filesTitle : to.name));
+  }
+
   Future<void> _trash(Node n) async {
     final l = AppLocalizations.of(context);
     final ok = await showDialog<bool>(
@@ -267,6 +279,15 @@ class _FolderPageState extends State<FolderPage> {
         title: Text(widget.isRoot ? l.filesTitle : widget.folder.name),
         actions: [
           UploadsButton(uploads: _uploads),
+          if (widget.isRoot)
+            IconButton(
+              tooltip: l.trashTitle,
+              icon: const Icon(Icons.delete_outline),
+              onPressed: () async {
+                await Navigator.of(context).push(MaterialPageRoute(builder: (_) => TrashPage(files: _files)));
+                _load(); // something may be back
+              },
+            ),
           IconButton(
             tooltip: l.accountTitle,
             icon: const Icon(Icons.account_circle_outlined),
@@ -315,9 +336,14 @@ class _FolderPageState extends State<FolderPage> {
       subtitle: Text(n.isDir ? l.folderSubtitle(date) : l.fileSubtitle(formatBytes(n.size, locale), date)),
       onTap: () => _open(n),
       trailing: PopupMenuButton<String>(
-        onSelected: (v) => v == 'rename' ? _rename(n) : _trash(n),
+        onSelected: (v) => switch (v) {
+          'rename' => _rename(n),
+          'move' => _move(n),
+          _ => _trash(n),
+        },
         itemBuilder: (_) => [
           PopupMenuItem(value: 'rename', child: Text(l.rename)),
+          PopupMenuItem(value: 'move', child: Text(l.moveTo)),
           PopupMenuItem(value: 'trash', child: Text(l.moveToTrash)),
         ],
       ),

@@ -9,6 +9,7 @@ class Node {
     required this.mime,
     required this.mtime,
     required this.version,
+    this.path = '',
   });
 
   final String id;
@@ -19,6 +20,9 @@ class Node {
   final String mime;
   final DateTime mtime;
   final int version;
+
+  /// Where it is, e.g. "/Work/report.pdf"; empty when not given.
+  final String path;
 
   bool get isDir => kind == 'dir';
 
@@ -31,6 +35,7 @@ class Node {
         mime: j['mime'] as String? ?? '',
         mtime: DateTime.fromMillisecondsSinceEpoch((j['mtime_ms'] as num?)?.toInt() ?? 0),
         version: (j['version'] as num?)?.toInt() ?? 0,
+        path: j['path'] as String? ?? '',
       );
 }
 
@@ -67,4 +72,19 @@ class Usage {
 
   factory Usage.fromJson(Map<String, dynamic> j) =>
       Usage((j['used_bytes'] as num).toInt(), (j['quota_bytes'] as num?)?.toInt());
+}
+
+/// Something in the trash, and where it was.
+class TrashItem {
+  TrashItem(this.node, this.originalPath, this.trashedAt);
+
+  final Node node;
+  final String originalPath;
+  final DateTime trashedAt;
+
+  factory TrashItem.fromJson(Map<String, dynamic> j) => TrashItem(
+        Node.fromJson(j),
+        j['original_path'] as String? ?? '',
+        DateTime.tryParse(j['trashed_at'] as String? ?? '')?.toLocal() ?? DateTime.now(),
+      );
 }

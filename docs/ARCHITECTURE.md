@@ -1008,7 +1008,9 @@ English and Italian, light and dark like the system.
   the app's cache, keyed by version, then handed to another app), upload
   files with tus (8 MiB pieces, resumed after a dropped connection; an
   existing name asks Replace or Skip, as on the web), new folder, rename,
-  move to trash. An account sheet shows the user, server, storage used and
+  move (a folder picker), move to trash, and the trash: restore (back where
+  it was, or to the top if that folder is gone; a taken name gets a number)
+  or delete forever. An account sheet shows the user, server, storage used and
   Sign out (which also removes the device on the server).
 - **Photos tab:** the timeline by month (pages of 200 as you scroll),
   thumbnails cached on disk by photo and thumbnail version (six fetched at a
@@ -1017,8 +1019,7 @@ English and Italian, light and dark like the system.
   another app. Photo backup, below.
 - **Notes tab:** every note kept on the phone, so they can be read, searched
   and edited offline (see [Notes in the mobile app](#notes-in-the-mobile-app)).
-- **Later:** a Markdown preview for notes, moving files, the trash, playing
-  videos in the app.
+- **Later:** playing videos in the app, sharing links, links between notes.
 - Passwords are handled by the official Bitwarden apps, not this app.
 - The API client is hand-written (`mobile/lib/api`), following
   `api/openapi.yaml`, like the desktop client's.
@@ -1034,6 +1035,14 @@ storage (`mobile/lib/notes/notes_store.dart`). The list, search (every
 word in the title, tags or text, case and accents ignored) and the editor
 work from that copy, with or without a connection.
 
+- **Preview:** existing notes open rendered (`mobile/lib/notes/markdown_view.dart`),
+  new ones in the editor; a button switches. The rules match the web
+  preview: GitHub-flavoured Markdown (tables, task lists, strikethrough),
+  front matter left out, raw HTML shown as text, relative images through
+  the attachment endpoint (kept on disk, so a note opened offline still
+  shows them), images from other sites as links, and links to other sites
+  opened in the browser. It's the `markdown` package's syntax tree drawn
+  with Flutter widgets, so no HTML or web view is involved.
 - **Editing** saves on the phone at once (a moment after typing stops) and
   syncs two seconds later. Changing the title renames the file, as on the
   web; a title from front matter can't be changed in the app.
@@ -1281,4 +1290,6 @@ Environment variables (a config file may be added later):
      offline, synced with conflict copies (see
      [Notes in the mobile app](#notes-in-the-mobile-app)). Tested on the
      Android emulator, offline and back.
-   - *Next:* a Markdown preview for notes; moving files and the trash.
+   - *Done:* Markdown preview for notes; moving files and folders; the
+     trash (restore, delete forever).
+   - *Next:* a first release: signing, version numbers and a download.
