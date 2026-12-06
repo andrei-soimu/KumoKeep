@@ -439,9 +439,18 @@ into translated messages:
   marked as segments, so no HTML comes from the server.
 - API (`/api/v1/notes`, files scope): list/search, overview (notebooks and
   tags), create (named after the title, `" 2"` if taken), read, save
-  (`PUT …/content` with a required `If-Match`), create notebook, and
+  (`PUT …/content` with a required `If-Match`), create notebook,
   attachment images for the preview (raster images inside `/Notes` only,
-  inline, sandboxed). Rename, move and delete use the files API.
+  inline, sandboxed), and adding an image (below). Rename, move and delete
+  use the files API.
+- **Adding images:** `POST /api/v1/notes/{id}/attachments?name=…` with the
+  image as the body (PNG, JPEG, GIF, WebP or AVIF, told from the content,
+  at most 25 MiB) saves it in the `attachments` folder next to the note,
+  made if needed, with the extension of its type and `" 2"` if the name is
+  taken. It returns the escaped relative link (`attachments/Pasted%20image.png`);
+  the client puts `![alt](link)` in the text and saves the note as usual,
+  so the server never edits a note behind the editor's back. The link is
+  plain relative Markdown, so the image shows in any editor too.
 - Edited in the web app, the mobile app (offline-first, see
   [Notes in the mobile app](#notes-in-the-mobile-app)) and **any local
   editor** via the desktop client, which syncs `Notes/` to a local folder.
@@ -451,7 +460,11 @@ into translated messages:
 - Web editor: notebooks and tags, a searchable list, Markdown with a preview
   (raw HTML shown as text, relative images through the attachment endpoint,
   links to other sites in a new tab), autosave a moment after typing stops
-  and on leaving the note, live updates from the event stream.
+  and on leaving the note, live updates from the event stream. Images are
+  pasted, dropped or picked with a button; each holds its place in the text
+  with a placeholder while it uploads, so typing meanwhile doesn't move it.
+  Pasted images (all called `image.png` by browsers) are named
+  `Pasted image <date and time>`.
 - Not end-to-end encrypted, so server-side search works. An optional end-to-end
   "locked note" may be added later.
 
@@ -1063,6 +1076,10 @@ work from that copy, with or without a connection.
   shows them), images from other sites as links, and links to other sites
   opened in the browser. It's the `markdown` package's syntax tree drawn
   with Flutter widgets, so no HTML or web view is involved.
+- **Images** are added from the photo picker and uploaded at once, then
+  linked at the cursor, so it needs a connection: a note made offline is
+  synced first. The picker names files by media id, so those are named
+  `Image <date and time>`.
 - **Editing** saves on the phone at once (a moment after typing stops) and
   syncs two seconds later. Changing the title renames the file, as on the
   web; a title from front matter can't be changed in the app.
@@ -1291,7 +1308,10 @@ Environment variables (a config file may be added later):
      tags from folders and front matter, notes API, web editor with preview,
      autosave and conflict copies.
    - *Done:* offline-first notes in the mobile app.
-   - *Later:* pasting images into notes, links between notes.
+   - *Done:* images in notes: pasted, dropped or picked on the web, picked
+     on the phone, saved in `attachments` next to the note (see
+     [Notes](#notes)).
+   - *Later:* links between notes.
 5. **Photos:**
    - *Done:* job queue; index over `Photos/` with EXIF/ffprobe metadata;
      WebP thumbnails via `vipsthumbnail` (Go fallback) and video posters via

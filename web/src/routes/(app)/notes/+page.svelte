@@ -194,6 +194,81 @@
 		if (current?.id === note.id && text !== saved && !conflict) onInput(); // typed meanwhile
 	}
 
+	// Images: pasted, dropped or picked, saved next to the note and linked
+	// where the cursor is. A placeholder holds the place while it uploads, so
+	// typing meanwhile doesn't move it.
+	let imageInput: HTMLInputElement | undefined = $state();
+	let addingImages = $state(0);
+	let placeholderSeq = 0;
+	const imageTypes = ['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/avif'];
+
+	function imageFiles(list: FileList | null | undefined): File[] {
+		return [...(list ?? [])].filter((f) => f.type.startsWith('image/'));
+	}
+
+	/** Clipboard images are all called image.png: name them after the time. */
+	function imageName(f: File, pasted: boolean): string {
+		if (!pasted || (f.name && f.name !== 'image.png')) return f.name;
+		const d = new Date();
+		const p = (x: number) => String(x).padStart(2, '0');
+		const when = `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}.${p(d.getMinutes())}.${p(d.getSeconds())}`;
+		return `${m.notes_image_pasted()} ${when}.png`;
+	}
+
+	async function addImages(images: File[], pasted = false) {
+		const note = current;
+		if (!note || conflict || !images.length) return;
+		const at = editor ? editor.selectionStart : text.length;
+		const end = editor ? editor.selectionEnd : text.length;
+		const holders = images.map(() => `![${m.notes_image_adding()}](#adding-${++placeholderSeq})`);
+		const before = text.slice(0, at);
+		const after = text.slice(end);
+		const lead = before && !before.endsWith('\n') ? '\n' : '';
+		const tail = after.startsWith('\n') ? '' : '\n';
+		const block = lead + holders.join('\n') + tail;
+		text = before + block + after;
+		await tick();
+		editor?.setSelectionRange(at + block.length, at + block.length);
+		addingImages += images.length;
+		await Promise.all(
+			images.map(async (f, i) => {
+				let replacement = '';
+				try {
+					const a = await api.notes.addImage(note.id, f, imageName(f, pasted));
+					replacement = `![${a.alt.replace(/[[\]]/g, '')}](${a.link})`;
+				} catch (err) {
+					noteError = errorMessage(err);
+				} finally {
+					addingImages--;
+				}
+				if (current?.id !== note.id) return;
+				const pos = text.indexOf(holders[i]);
+				if (pos < 0) return; // deleted while uploading
+				let cut = holders[i].length;
+				if (!replacement && text[pos + cut] === '\n') cut++;
+				text = text.slice(0, pos) + replacement + text.slice(pos + cut);
+				onInput();
+			})
+		);
+	}
+
+	function onPaste(e: ClipboardEvent) {
+		const images = imageFiles(e.clipboardData?.files);
+		if (!images.length) return;
+		e.preventDefault();
+		addImages(images, true);
+	}
+
+	function onDrop(e: DragEvent) {
+		const images = imageFiles(e.dataTransfer?.files);
+		if (!images.length) return;
+		e.preventDefault();
+		// Put them where they were dropped: focus first, the browser moves the
+		// cursor only for text drops.
+		editor?.focus();
+		addImages(images);
+	}
+
 	/** Saves now if needed; used before anything that leaves the note. */
 	async function flush() {
 		if (dirty || saveRun) await save();
@@ -530,6 +605,31 @@
 					<span class="note-tags">{#each current.tags as t (t)}<span>#{t}</span>{/each}</span>
 				{/if}
 				<span class="spacer"></span>
+				{#if addingImages}<span class="status pending" role="status">{m.notes_image_adding()}</span>{/if}
+				<button
+					type="button"
+					class="icon-btn"
+					title={m.notes_add_image()}
+					aria-label={m.notes_add_image()}
+					disabled={conflict}
+					onclick={() => {
+						mode = 'write';
+						imageInput?.click();
+					}}
+				>
+					<Icon name="photo" />
+				</button>
+				<input
+					bind:this={imageInput}
+					type="file"
+					accept={imageTypes.join(',')}
+					multiple
+					hidden
+					onchange={(e) => {
+						addImages(imageFiles(e.currentTarget.files));
+						e.currentTarget.value = '';
+					}}
+				/>
 				<button type="button" class="icon-btn danger" title={m.notes_delete()} aria-label={m.notes_delete()} onclick={deleteNote}>
 					<Icon name="trash" />
 				</button>
@@ -549,6 +649,8 @@
 					bind:value={text}
 					oninput={onInput}
 					onblur={() => save()}
+					onpaste={onPaste}
+					ondrop={onDrop}
 					aria-label={m.notes_editor_label()}
 					spellcheck="true"
 				></textarea>

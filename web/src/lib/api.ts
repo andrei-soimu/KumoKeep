@@ -138,6 +138,7 @@ export type ErrorCode =
 	| 'invalid_expiry'
 	| 'too_many_shares'
 	| 'not_a_note'
+	| 'not_an_image'
 	| 'note_too_large'
 	| 'invalid_title'
 	| 'invalid_notebook'
@@ -526,6 +527,22 @@ export const api = {
 					credentials: 'same-origin',
 					headers: { 'Content-Type': 'text/markdown; charset=utf-8', ...ifMatch(version) },
 					body: content
+				});
+			} catch {
+				throw new ApiError(0, 'network');
+			}
+			if (!res.ok) throw await errorFromResponse(res);
+			return res.json();
+		},
+		/** Saves an image in the attachments folder next to the note; put ![alt](link) in it. */
+		addImage: async (id: string, image: Blob, name: string): Promise<{ file: FileNode; link: string; alt: string }> => {
+			let res: Response;
+			try {
+				res = await fetch(`/api/v1/notes/${enc(id)}/attachments?name=${enc(name)}`, {
+					method: 'POST',
+					credentials: 'same-origin',
+					headers: { 'Content-Type': image.type || 'application/octet-stream' },
+					body: image
 				});
 			} catch {
 				throw new ApiError(0, 'network');

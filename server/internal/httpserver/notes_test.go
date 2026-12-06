@@ -1,7 +1,9 @@
 package httpserver
 
 import (
+	"io"
 	"net/http"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -222,5 +224,58 @@ func TestNoteAttachment(t *testing.T) {
 		if r := e.do(t, "GET", "/api/v1/notes/"+note.ID+"/attachment?path="+p, "", nil); r.StatusCode != 404 {
 			t.Errorf("%s: %d", p, r.StatusCode)
 		}
+	}
+}
+
+func TestNoteAddAttachment(t *testing.T) {
+	e := newTestEnv(t)
+	e.loginAs(t, "alice")
+	top := decodeJSONBody[noteDTO](t, e.do(t, "POST", "/api/v1/notes", `{"title":"Inbox","content":""}`, nil))
+	trip := decodeJSONBody[noteDTO](t, e.do(t, "POST", "/api/v1/notes", `{"notebook":"Trips","title":"Rome","content":""}`, nil))
+	png := "\x89PNG\r\n\x1a\n\x00\x00\x00\rIHDR\x00\x00\x00\x01\x00\x00\x00\x01\x08\x06\x00\x00\x00\x1f\x15\xc4\x89"
+	type added struct {
+		File nodeDTO `json:"file"`
+		Link string  `json:"link"`
+		Alt  string  `json:"alt"`
+	}
+	add := func(id, name, body string) *http.Response {
+		return e.do(t, "POST", "/api/v1/notes/"+id+"/attachments?name="+url.QueryEscape(name), body,
+			map[string]string{"Content-Type": "application/octet-stream"})
+	}
+	for _, c := range []struct{ note, name, path, link, alt string }{
+		// The extension follows the content; names are made safe for links.
+		{trip.ID, "Pasted image.jpeg", "/Notes/Trips/attachments/Pasted image.png", "attachments/Pasted%20image.png", "Pasted image"},
+		{trip.ID, "Pasted image.png", "/Notes/Trips/attachments/Pasted image 2.png", "attachments/Pasted%20image%202.png", "Pasted image 2"},
+		{trip.ID, "../[x].png", "/Notes/Trips/attachments/-x.png", "attachments/-x.png", "-x"},
+		{top.ID, "", "/Notes/attachments/image.png", "attachments/image.png", "image"},
+	} {
+		r := add(c.note, c.name, png)
+		if r.StatusCode != 201 {
+			t.Fatalf("%q: %d", c.name, r.StatusCode)
+		}
+		a := decodeJSONBody[added](t, r)
+		if a.File.Path != c.path || a.Link != c.link || a.Alt != c.alt {
+			t.Errorf("%q: %+v", c.name, a)
+		}
+		// The link works through the preview endpoint (clients decode it).
+		p, _ := url.PathUnescape(c.link)
+		got := e.do(t, "GET", "/api/v1/notes/"+c.note+"/attachment?path="+url.QueryEscape(p), "", nil)
+		if got.StatusCode != 200 {
+			t.Errorf("%q: preview %d", c.link, got.StatusCode)
+		}
+	}
+	if r := add(trip.ID, "x.png", "<script>alert(1)</script>"); r.StatusCode != 415 || decodeJSONBody[apiError](t, r).Error != "not_an_image" {
+		t.Errorf("html: %d", r.StatusCode)
+	}
+	if r := add(trip.ID, "big.png", png+strings.Repeat("\x00", 25<<20)); r.StatusCode != 413 {
+		t.Errorf("too big: %d", r.StatusCode)
+	}
+	if r := add(e.rootID(t), "x.png", png); r.StatusCode == 201 {
+		t.Errorf("not a note: %d", r.StatusCode)
+	}
+	// Notebooks don't list the attachments folders.
+	ov := e.do(t, "GET", "/api/v1/notes/overview", "", nil)
+	if b, _ := io.ReadAll(ov.Body); strings.Contains(string(b), `"attachments"`) {
+		t.Errorf("overview lists attachments: %s", b)
 	}
 }

@@ -2,7 +2,7 @@
 
 KumoKeep for Android and iOS: sign in; browse, open, upload, rename, move
 and trash your files, and restore them from the trash; write and read
-notes (Markdown, offline too); see your photo timeline and
+notes (Markdown, offline too, with images); see your photo timeline and
 back up the phone's photos, in the background on Android. Design:
 [docs/ARCHITECTURE.md](../docs/ARCHITECTURE.md#mobile-app-flutter).
 

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/andrei-soimu/KumoKeep/server/internal/apperr"
+	"github.com/andrei-soimu/KumoKeep/server/internal/files"
 	"github.com/andrei-soimu/KumoKeep/server/internal/notes"
 )
 
@@ -208,4 +209,21 @@ func (s *Server) handleNoteAttachment(w http.ResponseWriter, r *http.Request) {
 	h.Set("Content-Security-Policy", "default-src 'none'; sandbox")
 	h.Set("Cache-Control", "private, no-cache")
 	http.ServeContent(w, r, "", time.UnixMilli(n.MtimeMs), f)
+}
+
+// handleAddNoteAttachment saves an image for a note: POST with the image as
+// the body and ?name= its file name. It goes in the attachments folder next
+// to the note; the response has the file and the link to put in the note.
+func (s *Server) handleAddNoteAttachment(w http.ResponseWriter, r *http.Request) {
+	body := http.MaxBytesReader(w, r.Body, notes.MaxAttachmentBytes)
+	a, err := s.notes.AddAttachment(r.Context(), currentUser(r), r.PathValue("id"), r.URL.Query().Get("name"), body)
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			err = files.ErrUploadTooLarge.With(map[string]any{"max_bytes": notes.MaxAttachmentBytes})
+		}
+		s.fail(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{"file": toNodeDTO(a.Node), "link": a.Link, "alt": a.Alt})
 }

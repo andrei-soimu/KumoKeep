@@ -88,6 +88,16 @@ class NotesApi {
     return resp.bodyBytes;
   }
 
+  /// Saves an image in the attachments folder next to the note. Returns the
+  /// link to it, relative to the note, and an alt text: the note itself
+  /// isn't changed.
+  Future<({String link, String alt})> addImage(String id, Uint8List bytes, String name) async {
+    final resp = await api.authed((h) => api.httpClient.post(api.url('/notes/$id/attachments', {'name': name}),
+        headers: {...h, 'Content-Type': 'application/octet-stream'}, body: bytes));
+    final j = ApiClient.checkJson(resp);
+    return (link: j['link'] as String, alt: j['alt'] as String? ?? '');
+  }
+
   /// Moves the note to the trash.
   Future<void> trash(String id, int version) async {
     await api.sendJson('DELETE', '/files/$id', null, headers: {'If-Match': '"$version"'});

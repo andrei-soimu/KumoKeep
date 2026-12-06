@@ -57,6 +57,8 @@ String errorText(AppLocalizations l, Object e) {
       return l.errQuota;
     case 'upload_too_large':
       return l.errTooLarge;
+    case 'not_an_image':
+      return l.errNotAnImage;
     case 'file_unreadable':
       return l.errFileUnreadable;
     case 'upload_expired':

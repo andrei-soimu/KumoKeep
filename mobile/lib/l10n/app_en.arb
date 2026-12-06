@@ -296,6 +296,18 @@
   },
   "editNote": "Edit",
   "previewNote": "Preview",
+  "addImage": "Add image",
+  "addingImage": "Adding image…",
+  "imageFileName": "Image {date}",
+  "@imageFileName": {
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "imageNeedsSync": "Images can be added once the note is on the server. Check your connection and try again.",
+  "errNotAnImage": "Only PNG, JPEG, GIF, WebP and AVIF images can be added to a note.",
   "moveTo": "Move to…",
   "moveHere": "Move here",
   "noFoldersHere": "No folders here.",

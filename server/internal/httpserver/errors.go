@@ -28,6 +28,7 @@ var statusByCode = map[string]int{
 	"share_password_required": http.StatusUnauthorized,
 	"wrong_share_password":    http.StatusForbidden,
 	"note_too_large":          http.StatusRequestEntityTooLarge,
+	"not_an_image":            http.StatusUnsupportedMediaType,
 	"not_a_photo":             http.StatusNotFound,
 	"thumbnail_pending":       http.StatusNotFound,
 	"wrong_master_password":   http.StatusForbidden,

@@ -129,6 +129,7 @@ func (s *Server) Handler() http.Handler {
 	api.Handle("GET /api/v1/notes/{id}", s.requireScope(auth.ScopeFiles, s.handleGetNote))
 	api.Handle("PUT /api/v1/notes/{id}/content", s.requireScope(auth.ScopeFiles, s.handleSaveNote))
 	api.Handle("GET /api/v1/notes/{id}/attachment", s.requireScope(auth.ScopeFiles, s.handleNoteAttachment))
+	api.Handle("POST /api/v1/notes/{id}/attachments", s.requireScope(auth.ScopeFiles, s.handleAddNoteAttachment))
 
 	// Photos: images and videos under /Photos, also covered by the files scope.
 	api.Handle("GET /api/v1/photos", s.requireScope(auth.ScopeFiles, s.handleTimeline))

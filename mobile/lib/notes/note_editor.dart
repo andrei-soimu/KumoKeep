@@ -1,8 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../api/client.dart';
 import '../l10n/gen/app_localizations.dart';
+import '../ui/format.dart';
 import 'notes_page.dart' show NotesSyncButton, confirmDeleteNote;
 import 'markdown_view.dart';
 import 'notes_store.dart';
@@ -34,6 +38,7 @@ class _NoteEditorState extends State<NoteEditor> {
   late bool _preview = !widget.isNew && _text.text.trim().isNotEmpty;
   StreamSubscription<String>? _replaced;
   bool _gone = false;
+  bool _addingImage = false;
 
   LocalNote? get _note => widget.store.note(widget.noteKey);
 
@@ -142,6 +147,73 @@ class _NoteEditorState extends State<NoteEditor> {
     );
   }
 
+  /// Picks images, saves them next to the note on the server and links them
+  /// where the cursor is (or at the end), each on its own line. Needs a
+  /// connection, and the note on the server: a new note is synced first.
+  Future<void> _addImages() async {
+    final l = AppLocalizations.of(context);
+    final messenger = ScaffoldMessenger.of(context);
+    final picked = await FilePicker.pickFiles(type: FileType.image);
+    if (picked.isEmpty || !mounted) return;
+    setState(() => _addingImage = true);
+    try {
+      await _saveText();
+      var id = _note?.id;
+      if (id == null) {
+        await widget.store.sync();
+        id = _note?.id;
+      }
+      if (id == null) {
+        messenger.showSnackBar(SnackBar(content: Text(l.imageNeedsSync)));
+        return;
+      }
+      final links = <String>[];
+      for (final f in picked) {
+        try {
+          final bytes = await f.readAsBytes();
+          final a = await widget.store.api.addImage(id, bytes, _imageName(l, f.name));
+          links.add('![${a.alt.replaceAll(RegExp(r'[\[\]]'), '')}](${a.link})');
+        } on ApiException catch (e) {
+          messenger.showSnackBar(SnackBar(content: Text(errorText(l, e))));
+        } finally {
+          if (f.path != null) File(f.path!).delete().ignore(); // the picker's copy
+        }
+      }
+      if (links.isEmpty || !mounted) return;
+      _insertBlock(links.join('\n'));
+      await _saveText();
+      if (_preview) setState(() {});
+    } finally {
+      if (mounted) setState(() => _addingImage = false);
+    }
+  }
+
+  /// Android's photo picker names files by their media id ("43.jpg"): name
+  /// those after the time instead.
+  static String _imageName(AppLocalizations l, String name) {
+    final dot = name.lastIndexOf('.');
+    final base = dot > 0 ? name.substring(0, dot) : name;
+    if (!RegExp(r'^\d*$').hasMatch(base)) return name;
+    final now = DateTime.now();
+    String p(int x) => x.toString().padLeft(2, '0');
+    final when = '${now.year}-${p(now.month)}-${p(now.day)} ${p(now.hour)}.${p(now.minute)}.${p(now.second)}';
+    return '${l.imageFileName(when)}${dot > 0 ? name.substring(dot) : ''}';
+  }
+
+  /// Puts [block] at the cursor on lines of its own.
+  void _insertBlock(String block) {
+    final v = _text.value;
+    final text = v.text;
+    final sel = v.selection.isValid ? v.selection : TextSelection.collapsed(offset: text.length);
+    final before = text.substring(0, sel.start);
+    final after = text.substring(sel.end);
+    final insert = '${before.isNotEmpty && !before.endsWith('\n') ? '\n' : ''}$block${after.startsWith('\n') ? '' : '\n'}';
+    _text.value = TextEditingValue(
+      text: before + insert + after,
+      selection: TextSelection.collapsed(offset: before.length + insert.length),
+    );
+  }
+
   Future<void> _delete() async {
     final n = _note;
     if (n == null || !await confirmDeleteNote(context, n)) return;
@@ -170,6 +242,11 @@ class _NoteEditorState extends State<NoteEditor> {
               tooltip: _preview ? l.editNote : l.previewNote,
               icon: Icon(_preview ? Icons.edit_outlined : Icons.visibility_outlined),
               onPressed: _togglePreview,
+            ),
+            IconButton(
+              tooltip: l.addImage,
+              icon: const Icon(Icons.add_photo_alternate_outlined),
+              onPressed: _addingImage ? null : _addImages,
             ),
             NotesSyncButton(store: widget.store),
             IconButton(tooltip: l.moveToTrash, icon: const Icon(Icons.delete_outline), onPressed: _delete),
@@ -204,7 +281,10 @@ class _NoteEditorState extends State<NoteEditor> {
                     ),
                   ),
                 ),
-              const Divider(height: 1),
+              if (_addingImage)
+                Semantics(label: l.addingImage, child: const LinearProgressIndicator(minHeight: 2))
+              else
+                const Divider(height: 1),
               Expanded(
                 child: _preview
                     ? _previewBody(l)

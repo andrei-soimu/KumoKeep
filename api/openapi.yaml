@@ -1255,6 +1255,40 @@ paths:
           content: { image/*: { schema: { type: string, format: binary } } }
         "404": { $ref: "#/components/responses/Error" }
 
+  /notes/{id}/attachments:
+    parameters: [{ $ref: "#/components/parameters/NodeId" }]
+    post:
+      operationId: addNoteAttachment
+      summary: Add an image to a note
+      description: |
+        Saves the body, a PNG, JPEG, GIF, WebP or AVIF image of at most
+        25 MiB (recognised from its content), in the `attachments` folder
+        next to the note, made if needed. The file is named after `name`
+        with the extension of its type; `" 2"`, `" 3"`… are added if the name
+        is taken. The note itself isn't changed: put `![alt](link)` in it.
+      tags: [notes]
+      parameters:
+        - { name: name, in: query, schema: { type: string }, description: 'The image''s file name; "image" if empty.' }
+      requestBody:
+        required: true
+        content: { image/*: { schema: { type: string, format: binary } } }
+      responses:
+        "201":
+          description: The image was saved
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [file, link, alt]
+                properties:
+                  file: { $ref: "#/components/schemas/Node" }
+                  link: { type: string, description: 'Relative to the note, escaped for Markdown: `attachments/Pasted%20image.png`.' }
+                  alt: { type: string, description: The file name without extension. }
+        "404": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "507": { $ref: "#/components/responses/Error" }
+
   /photos:
     get:
       operationId: timeline
@@ -2565,6 +2599,7 @@ components:
         | `share_expired` | 410 | | |
         | `not_a_note` | 400 | | |
         | `note_too_large` | 413 | | `max_bytes` |
+        | `not_an_image` | 415 | | |
         | `invalid_title` | 400 | `title` | |
         | `invalid_notebook` | 400 | `notebook` | |
         | `not_a_photo` | 404 | | |
@@ -2639,6 +2674,7 @@ components:
         - share_expired
         - not_a_note
         - note_too_large
+        - not_an_image
         - invalid_title
         - invalid_notebook
         - not_a_photo
