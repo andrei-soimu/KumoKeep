@@ -1,0 +1,1 @@
+Prima versione: file (caricamento, spostamento, cestino), note Markdown anche offline con anteprima, la cronologia delle foto e il loro backup.

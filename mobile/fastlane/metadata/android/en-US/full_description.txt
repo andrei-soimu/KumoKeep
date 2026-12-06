@@ -1,0 +1,29 @@
+KumoKeep is the app for <a href="https://github.com/andrei-soimu/KumoKeep">KumoKeep</a>, a small self-hosted cloud: one lightweight server for your files, notes, photos and passwords. The app needs a KumoKeep server; it doesn't work with other services.
+
+<b>Files</b>
+<ul>
+<li>Browse, open, upload, rename and move files and folders</li>
+<li>Resumable uploads that survive a flaky connection</li>
+<li>Trash: restore files, or delete them for good</li>
+</ul>
+
+<b>Notes</b>
+<ul>
+<li>Markdown notes in notebooks, with tags and search</li>
+<li>Kept on the phone: read and write them offline, synced when you're back</li>
+<li>Formatted preview with task lists, tables and images</li>
+<li>A conflict never loses text: both versions are kept</li>
+</ul>
+
+<b>Photos</b>
+<ul>
+<li>A timeline of your photos and videos, by month</li>
+<li>Back up the phone's photos, also in the background</li>
+<li>Photos the server already has are skipped, so nothing is uploaded twice</li>
+</ul>
+
+Your notes are plain Markdown files and your photos are plain files on your server, so you can reach them from any computer, without the app.
+
+Passwords are kept by the server's vault, which works with the Bitwarden apps: point them at your server's address followed by /vault.
+
+Sign-in supports two-step codes. The app talks only to your server: no ads, no tracking, no analytics.

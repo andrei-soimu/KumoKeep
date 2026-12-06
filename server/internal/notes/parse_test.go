@@ -21,6 +21,8 @@ func TestParse(t *testing.T) {
 		{"a.md", "---\njust a rule", "a", nil, "just a rule"},
 		{"a.md", "---\n: : :\n---\nx", "a", nil, ": : : x"},
 		{"a.md", "```go\ncode()\n```\n![img](a.png) after", "a", nil, "after"},
+		// Tables read as their cells' text.
+		{"a.md", "Spring\n\n| Plant | Sow |\n|---|:--:|\n| *Tomato* | March |\n", "a", nil, "Spring Plant Sow Tomato March"},
 	} {
 		p := parse(c.name, []byte(c.content))
 		if p.Title != c.title || !slices.Equal(p.Tags, c.tags) || p.Snippet != c.snippet {

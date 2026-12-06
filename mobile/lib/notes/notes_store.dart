@@ -319,7 +319,14 @@ class NotesStore extends ChangeNotifier {
       final end = t.indexOf('\n---', 4);
       if (end > 0) t = t.substring(end + 4);
     }
-    t = t.replaceAll(RegExp(r'^\s*(#{1,6}|>|[-*+]|\d+\.)\s+', multiLine: true), '');
+    // Table rows read as their cells' text; the |---|---| row has none.
+    t = t.split('\n').map((line) {
+      final l = line.trim();
+      if (!l.startsWith('|')) return line;
+      if (l.replaceAll(RegExp(r'[|:\-\s]'), '').isEmpty) return '';
+      return l.split('|').map((c) => c.trim()).where((c) => c.isNotEmpty).join(' ');
+    }).join('\n');
+    t = t.replaceAll(RegExp(r'^\s*(#{1,6}|>|[-*+]|\d+\.)\s+(\[[ xX]\]\s+)?', multiLine: true), '');
     t = t.replaceAll(RegExp(r'[*_`]'), '').replaceAll(RegExp(r'\s+'), ' ').trim();
     return t.length > 160 ? '${t.substring(0, 160)}…' : t;
   }

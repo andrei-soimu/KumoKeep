@@ -9,7 +9,8 @@ plugins {
 // The release key, from android/key.properties (never committed; see
 // mobile/README.md). Without it, release builds are signed with the debug
 // key so `flutter run --release` works, unless KUMOKEEP_RELEASE=1 (CI), when
-// the build fails instead.
+// the build fails instead. KUMOKEEP_UNSIGNED=1 leaves release builds
+// unsigned, for stores that sign them (F-Droid).
 val keyProperties = Properties().apply {
     val f = rootProject.file("key.properties")
     if (f.exists()) f.inputStream().use { load(it) }
@@ -52,7 +53,11 @@ android {
 
     buildTypes {
         release {
-            signingConfig = signingConfigs.getByName(if (hasReleaseKey) "release" else "debug")
+            signingConfig = when {
+                System.getenv("KUMOKEEP_UNSIGNED") == "1" -> null
+                hasReleaseKey -> signingConfigs.getByName("release")
+                else -> signingConfigs.getByName("debug")
+            }
         }
     }
 }

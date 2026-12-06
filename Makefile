@@ -1,4 +1,4 @@
-.PHONY: all web server mobile mobile-test desktop desktop-sync desktop-app desktop-ui desktop-icons aur-srcinfo generate test fuzz vet vuln i18n-check dev-server dev-web clean
+.PHONY: all web server mobile mobile-icons mobile-test desktop desktop-sync desktop-app desktop-ui desktop-icons aur-srcinfo generate test fuzz vet vuln i18n-check dev-server dev-web clean
 
 DIST := server/internal/web/dist
 BIN  := server/bin/kumokeep
@@ -44,6 +44,10 @@ aur-srcinfo:
 ## pubspec.yaml) and signed with android/key.properties' key (else the debug key)
 mobile:
 	cd mobile && flutter build apk --release $$(../scripts/mobile-version.sh)
+
+## mobile-icons: render the app's PNG icons (Android, iOS, store) from the SVGs
+mobile-icons:
+	scripts/mobile-icons.sh
 
 ## mobile-test: analyze and test the Flutter app (needs Flutter; not part of `make test`)
 mobile-test:

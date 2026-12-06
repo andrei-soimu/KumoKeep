@@ -45,6 +45,38 @@ the debug key when there's none. Tagged releases are built and signed by
 `.github/workflows/release.yml` (see
 [Releases](../docs/ARCHITECTURE.md#releases)).
 
+Before tagging `vX.Y.Z`, set `version:` in `pubspec.yaml` to the output of
+`scripts/mobile-version.sh --pubspec vX.Y.Z` and add
+`fastlane/metadata/android/en-US/changelogs/<version code>.txt` (and
+`it-IT`). The release workflow checks the version, since F-Droid reads it
+from the tagged `pubspec.yaml`.
+
+`KUMOKEEP_UNSIGNED=1 flutter build apk --release` builds an unsigned APK
+(`build/app/outputs/flutter-apk/app-release.apk`), the way F-Droid does.
+
+The launcher, store and iOS icons are drawn from the desktop icon and
+`packaging/icon/ios.svg`; `make mobile-icons` renders the PNGs again (needs
+`rsvg-convert` and ImageMagick). Android 8+ uses the vector adaptive icon in
+`android/app/src/main/res/drawable/ic_launcher_foreground.xml`.
+
+## F-Droid
+
+The store listing is in `fastlane/metadata/android` (title, descriptions,
+icon, screenshots, changelogs) and F-Droid reads it from the repository.
+To publish, after the first tagged release:
+
+1. Fork https://gitlab.com/fdroid/fdroiddata and copy
+   `packaging/fdroid/io.kumokeep.app.yml` to `metadata/io.kumokeep.app.yml`
+   (check `versionName`, `versionCode` and `commit` match the tag).
+2. Check it builds: `fdroid readmeta`, `fdroid lint io.kumokeep.app` and
+   `fdroid build -v -l io.kumokeep.app` (fdroidserver, or its Docker image).
+3. Open a merge request following fdroiddata's template.
+
+After that, F-Droid finds new `v*` tags itself (`UpdateCheckMode`) and
+builds them. Its APK is signed with F-Droid's key, not ours.
+
+## Release key
+
 The release key is made once. Keep the keystore and its password safe
 (a password manager, plus an offline copy): every update must be signed
 with the same key, so losing it means everyone has to uninstall the app and

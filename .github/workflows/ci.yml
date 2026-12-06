@@ -121,6 +121,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Also in mobile/packaging/fdroid/io.kumokeep.app.yml (srclibs).
+          flutter-version: 3.50.2
           cache: true
       - run: flutter pub get
       - run: flutter gen-l10n

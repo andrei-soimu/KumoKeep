@@ -43,7 +43,7 @@ const (
 	maxListed         = 2000
 	// indexFormat changes when what the index stores changes; every user's
 	// index is then rebuilt on their next read.
-	indexFormat = 1
+	indexFormat = 2 // 2: snippets read tables as text
 	maxHits     = 100
 )
 

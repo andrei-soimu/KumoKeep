@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 64 64">
+<!-- KumoKeep app icon for iOS: full bleed (iOS rounds the corners). The
+     mark is desktop/packaging/io.kumokeep.Desktop.svg's. `make mobile-icons`
+     renders it. -->
+<rect width="64" height="64" fill="#7ca7ff"/>
+<path d="M7 18a4 4 0 0 1-.6-7.95A5.5 5.5 0 0 1 17 8.5a4.5 4.5 0 0 1 .5 9.5z" transform="translate(8 7) scale(2)" fill="none" stroke="#0b0d10" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

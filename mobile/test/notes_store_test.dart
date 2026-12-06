@@ -226,5 +226,7 @@ void main() {
 
   test('snippets skip front matter and marks', () {
     expect(NotesStore.snippetOf('---\ntags: [a]\n---\n# Title\n- **one**\n- two'), 'Title one two');
+    expect(NotesStore.snippetOf('Spring\n\n| Plant | Sow |\n|---|:--:|\n| *Tomato* | March |'), 'Spring Plant Sow Tomato March');
+    expect(NotesStore.snippetOf('- [x] Flights\n- [ ] Hotel'), 'Flights Hotel');
   });
 }

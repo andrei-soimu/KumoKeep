@@ -40,6 +40,12 @@ jobs:
         run: |
           tag=$GITHUB_REF_NAME
           flags=$(scripts/mobile-version.sh "$tag") # fails on a tag that isn't a version
+          want=$(scripts/mobile-version.sh --pubspec "$tag")
+          have=$(sed -n 's/^version: *\([^ #]*\).*/\1/p' mobile/pubspec.yaml)
+          if [ "$want" != "$have" ]; then
+            echo "::error::mobile/pubspec.yaml has version $have; set it to $want for $tag (F-Droid builds from it)"
+            exit 1
+          fi
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "flutter=$flags" >> "$GITHUB_OUTPUT"
           case $tag in *-*) echo prerelease=true ;; *) echo prerelease=false ;; esac >> "$GITHUB_OUTPUT"
@@ -152,6 +158,8 @@ jobs:
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
+          # Also in mobile/packaging/fdroid/io.kumokeep.app.yml (srclibs).
+          flutter-version: 3.50.2
           cache: true
       - name: Release key
         env:

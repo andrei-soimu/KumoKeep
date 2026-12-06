@@ -1,0 +1,48 @@
+# F-Droid build metadata for the KumoKeep app: a draft for
+# https://gitlab.com/fdroid/fdroiddata (metadata/io.kumokeep.app.yml).
+# The store listing (texts, icon, screenshots) is read from
+# mobile/fastlane/metadata/android in this repository. See
+# docs/ARCHITECTURE.md#releases for how it fits the release process.
+#
+# When the Flutter version changes, update flutter@ in srclibs to the one
+# in .github/workflows (flutter-version).
+
+Categories:
+  - Cloud Storage & File Sync
+  - Note
+License: AGPL-3.0-only
+SourceCode: https://github.com/andrei-soimu/KumoKeep
+IssueTracker: https://github.com/andrei-soimu/KumoKeep/issues
+Changelog: https://github.com/andrei-soimu/KumoKeep/releases
+
+AutoName: KumoKeep
+
+RepoType: git
+Repo: https://github.com/andrei-soimu/KumoKeep.git
+
+Builds:
+  - versionName: 0.1.0
+    versionCode: 100099
+    commit: v0.1.0
+    subdir: mobile
+    output: build/app/outputs/flutter-apk/app-release.apk
+    srclibs:
+      - flutter@3.50.2
+    rm:
+      - mobile/ios
+    prebuild:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - $$flutter$$/bin/flutter config --no-analytics
+      - $$flutter$$/bin/flutter pub get
+    scandelete:
+      - mobile/.pub-cache
+    build:
+      - export PUB_CACHE=$(pwd)/.pub-cache
+      - export KUMOKEEP_UNSIGNED=1
+      - $$flutter$$/bin/flutter build apk --release
+
+AutoUpdateMode: Version
+UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
+UpdateCheckData: mobile/pubspec.yaml|version:\s.+\+(\d+)|.|version:\s(.+)\+
+CurrentVersion: 0.1.0
+CurrentVersionCode: 100099

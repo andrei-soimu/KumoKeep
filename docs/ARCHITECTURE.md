@@ -425,8 +425,8 @@ into translated messages:
   The title is the front matter `title`, else the file name, so renaming a
   note renames its file.
 - The server keeps an SQLite **FTS5 index** (`internal/notes`) of titles,
-  tags and text (Markdown reduced to plain text, code kept), plus each
-  note's snippet, notebook and tags. The files are the truth, changed by
+  tags and text (Markdown reduced to plain text, code kept, table rows as
+  their cells' text), plus each note's snippet, notebook and tags. The files are the truth, changed by
   any client: before every read the index compares the user's position in
   the change journal with its own; if anything changed, it lists the
   `/Notes` subtree (one query) and re-reads only notes whose version or path
@@ -1216,7 +1216,10 @@ Environment variables (a config file may be added later):
   computed by `scripts/mobile-version.sh`: major, minor and patch three
   digits each, then 99 for a release or the pre-release number, so
   `v1.2.3` is `100200399` and `v1.2.3-rc.2` comes before it. Builds that
-  aren't from a tag use `pubspec.yaml`'s version. The app reads its version
+  aren't from a tag use `pubspec.yaml`'s version, which is also set to the
+  release's before tagging (`scripts/mobile-version.sh --pubspec vX.Y.Z`):
+  F-Droid builds from the tagged source and reads the version there, so
+  the release workflow fails if the two differ. The app reads its version
   at runtime (User-Agent, and under Sign out).
 - `.github/workflows/release.yml` runs on the tag: the CI workflow first,
   then it builds the downloads and publishes a GitHub release with them,
@@ -1236,6 +1239,17 @@ Environment variables (a config file may be added later):
 - The release key is made once and kept safe outside the repository: an
   update must be signed with the same key, so losing it means every phone
   has to uninstall and reinstall. Setup is in `mobile/README.md`.
+- **F-Droid** builds the app itself from the tag, with the recipe in
+  `mobile/packaging/fdroid/io.kumokeep.app.yml` (a copy goes in
+  fdroiddata), and takes the listing (texts, icon, screenshots, changelog
+  per version code) from `mobile/fastlane/metadata/android`. It builds
+  unsigned (`KUMOKEEP_UNSIGNED=1`) and signs with F-Droid's own key, so
+  its APK and the GitHub one can't update each other: switching means
+  reinstalling. Reproducible builds (F-Droid publishing our signed APK when
+  its build matches byte for byte) could fix that later. The Android
+  dependencies are all free software (no Google Play services or
+  Firebase), and the Flutter version is pinned in the workflows and the
+  recipe, which must agree.
 - iOS isn't released: it needs an Apple developer account and a Mac.
 
 ## Roadmap
@@ -1354,4 +1368,8 @@ Environment variables (a config file may be added later):
    - *Done:* releases: version numbers from the tag, a release-signed APK,
      and a GitHub release with the server, Linux client and Android app
      (see [Releases](#releases)).
-   - *Next:* F-Droid or Play Store listing; an iOS build on TestFlight.
+   - *Done:* ready for F-Droid: an adaptive and themed launcher icon, the
+     store listing in English and Italian with screenshots, an unsigned
+     build mode and the build recipe (see [Releases](#releases)).
+   - *Next:* submit the recipe to fdroiddata after the first tagged
+     release; later, the Play Store and an iOS build on TestFlight.

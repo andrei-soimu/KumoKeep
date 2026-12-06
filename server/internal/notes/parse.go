@@ -118,6 +118,18 @@ var (
 // plainText turns Markdown into plain text on one line: marks removed,
 // HTML-only lines and rules skipped, code blocks kept as is or left out.
 // With limit > 0 it stops after about that many characters, adding "…".
+// tableCells is a Markdown table row's cells, separated by spaces.
+func tableCells(row string) string {
+	cells := strings.Split(strings.Trim(row, "| "), "|")
+	out := cells[:0]
+	for _, c := range cells {
+		if c = strings.TrimSpace(c); c != "" {
+			out = append(out, c)
+		}
+	}
+	return strings.Join(out, " ")
+}
+
 func plainText(body string, code bool, limit int) string {
 	var b strings.Builder
 	inCode := false
@@ -136,6 +148,13 @@ func plainText(body string, code bool, limit int) string {
 		if !inCode {
 			if strings.HasPrefix(t, "<") || strings.Trim(t, "-=*_ ") == "" {
 				continue
+			}
+			if strings.HasPrefix(t, "|") {
+				// A table row: its cells' text. The |---|---| row has none.
+				if strings.Trim(t, "|-: ") == "" {
+					continue
+				}
+				t = tableCells(t)
 			}
 			t = reLead.ReplaceAllString(t, "")
 			t = reImage.ReplaceAllString(t, "")
