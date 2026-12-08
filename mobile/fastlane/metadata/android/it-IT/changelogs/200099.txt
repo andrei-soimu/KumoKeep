@@ -1,0 +1,1 @@
+Il backup delle foto ora può escludere delle cartelle: in Cartelle disattiva quelle che non vuoi salvare, come quelle delle app di messaggistica. Le cartelle nuove vengono salvate finché non le disattivi.

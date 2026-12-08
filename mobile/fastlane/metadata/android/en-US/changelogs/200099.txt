@@ -1,0 +1,1 @@
+Photo backup can now leave out folders: under Folders, turn off the ones you don't want backed up, like those messaging apps fill. New folders are backed up until you turn them off.
