@@ -55,6 +55,8 @@ export default defineConfig({
 					'script-src': ['self'],
 					'style-src': ['self', 'unsafe-hashes', announcerStyleHash() as `sha256-${string}`],
 					'img-src': ['self', 'data:', 'blob:'],
+					// PDF previews: a blob the app made, typed application/pdf.
+					'frame-src': ['self', 'blob:'],
 					'connect-src': ['self'],
 					'font-src': ['self'],
 					'form-action': ['self']

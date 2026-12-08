@@ -18,5 +18,6 @@ export { default as UploadPanel } from './UploadPanel.svelte';
 export { uploads, UploadTask } from './uploads.svelte';
 export { default as AppPasswords } from './AppPasswords.svelte';
 export { default as ShareDialog } from './ShareDialog.svelte';
+export { default as FilePreview, previewKind } from './FilePreview.svelte';
 export { default as ShareLinkRow } from './ShareLinkRow.svelte';
 export { default as ActivityList } from './ActivityList.svelte';

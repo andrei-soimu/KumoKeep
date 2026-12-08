@@ -8,10 +8,12 @@
 		errorMessage,
 		formatBytes,
 		formatDate,
+		FilePreview,
 		getLocale,
 		Icon,
 		m,
 		onChange,
+		previewKind,
 		ShareDialog,
 		uploads,
 		type FileNode
@@ -430,7 +432,7 @@
 
 <ShareDialog node={sharing} onclose={() => (sharing = null)} />
 
-<dialog class="confirm" bind:this={confirmDialog} onclose={() => {
+<dialog class="confirm" class:wide={confirming && previewKind(confirming)} bind:this={confirmDialog} onclose={() => {
 		// A close that lands after the dialog reopened for another file.
 		if (!confirmDialog?.open) confirming = null;
 	}}
@@ -445,6 +447,7 @@
 				<p class="muted">{formatBytes(n.size)} · {modified(n)}</p>
 			</div>
 		</div>
+		{#key n.id}<FilePreview node={n} />{/key}
 		<div class="confirm-actions">
 			<button type="button" class="btn btn-ghost" onclick={() => confirmDialog?.close()}>{m.files_cancel()}</button>
 			<a class="btn btn-primary" href={api.files.contentUrl(n.id)} download={n.name} onclick={() => confirmDialog?.close()}>
@@ -676,6 +679,9 @@
 		background: var(--surface);
 		color: var(--text);
 		box-shadow: 0 24px 64px rgb(0 0 0 / 0.5);
+	}
+	.confirm.wide {
+		width: min(760px, calc(100vw - 32px));
 	}
 	.confirm::backdrop {
 		background: rgb(0 0 0 / 0.55);
