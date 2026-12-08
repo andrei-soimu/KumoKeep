@@ -184,6 +184,28 @@
   "backupWhere": "Into Photos/year/month in your files, by the date taken",
   "wifiOnly": "Only on Wi-Fi",
   "includeVideos": "Include videos",
+  "backupFolders": "Folders",
+  "backupFoldersAll": "All folders",
+  "backupFoldersSome": "{count, plural, =1{1 folder left out} other{{count} folders left out}}",
+  "@backupFoldersSome": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "backupFoldersTitle": "Folders to back up",
+  "backupFoldersNote": "Photos in the folders you turn off aren't backed up. A new folder, like one a new app makes, is backed up until you turn it off.",
+  "backupFoldersNone": "There are no photos on this phone yet.",
+  "backupFoldersError": "Couldn't list the photo folders.",
+  "backupFolderItems": "{count, plural, =1{1 item} other{{count} items}}",
+  "@backupFolderItems": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "backupNow": "Back up now",
   "backupWhichTitle": "Back up the photos already on this phone?",
   "backupWhichBody": "Or only the ones you take from now on. Photos already in your KumoKeep files are never uploaded twice.",

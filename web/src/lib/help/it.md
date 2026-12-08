@@ -86,7 +86,7 @@ L'app KumoKeep per Android ha i tuoi file, le foto e le note. Chiedi a chi gesti
 
 1. Inserisci l'indirizzo del server, `{origin}`, il nome utente o l'email e la password. Se usi l'accesso in due passaggi, ti viene chiesto un codice dell'app di autenticazione.
 2. **File** funziona come sul web: apri, carica, rinomina, sposta e ripristina dal cestino.
-3. **Foto** mostra le tue foto. Attiva il **Backup delle foto** per caricare da solo le foto che scatti: tutte quelle già sul telefono, o solo le nuove. Le foto che hai già in KumoKeep, anche nel cestino, non vengono mai ricaricate. Normalmente aspetta il Wi-Fi.
+3. **Foto** mostra le tue foto. Attiva il **Backup delle foto** per caricare da solo le foto che scatti: tutte quelle già sul telefono, o solo le nuove. Le foto che hai già in KumoKeep, anche nel cestino, non vengono mai ricaricate. Normalmente aspetta il Wi-Fi. In **Cartelle** disattiva le cartelle del telefono che non vuoi salvare, come quelle delle app di messaggistica.
 4. **Note** tiene tutte le note sul telefono, così puoi leggerle e scriverle senza connessione; si sincronizzano quando torni online.
 
 Per le password sul telefono usa l'app Bitwarden (vedi [Password](#password)).

@@ -132,6 +132,14 @@ class BackupController extends ChangeNotifier {
     if (v) unawaited(runNow());
   }
 
+  /// Leaves the device folder [id] out of the backup, or puts it back.
+  Future<void> setFolder(String id, {required bool backUp}) async {
+    backUp ? settings.excluded.remove(id) : settings.excluded.add(id);
+    await settings.save();
+    _notify();
+    if (backUp) unawaited(runNow());
+  }
+
   Future<void> _schedule() async {
     if (!backgroundBackup || !settings.enabled) return;
     await Workmanager().registerPeriodicTask(

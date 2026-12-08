@@ -86,7 +86,7 @@ The KumoKeep app for Android has your files, photos and notes. Ask whoever runs 
 
 1. Enter your server's address, `{origin}`, your username or email, and your password. If you use two-step sign-in, you're asked for a code from your authenticator app.
 2. **Files** works like the web: open, upload, rename, move, and restore from the trash.
-3. **Photos** shows your photos. Turn on **Backup** to upload the photos you take, by itself: all those already on the phone, or only new ones. Photos you already have in KumoKeep, even in the trash, are never uploaded again. By default it waits for Wi-Fi.
+3. **Photos** shows your photos. Turn on **Backup** to upload the photos you take, by itself: all those already on the phone, or only new ones. Photos you already have in KumoKeep, even in the trash, are never uploaded again. By default it waits for Wi-Fi. Under **Folders**, turn off the phone's folders you don't want backed up, like the ones messaging apps fill.
 4. **Notes** keeps every note on the phone, so you can read and write them without a connection; they sync when you're back online.
 
 For passwords on your phone, use the Bitwarden app (see [Passwords](#passwords)).

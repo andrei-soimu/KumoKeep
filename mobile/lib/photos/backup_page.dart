@@ -4,6 +4,7 @@ import 'package:photo_manager/photo_manager.dart';
 import '../l10n/gen/app_localizations.dart';
 import '../ui/format.dart';
 import 'backup.dart';
+import 'backup_folders_page.dart';
 import 'backup_controller.dart';
 import 'photos_page.dart' show backupProblem;
 
@@ -66,6 +67,16 @@ class BackupPage extends StatelessWidget {
               title: Text(l.includeVideos),
               value: s.videos,
               onChanged: s.enabled ? backup.setVideos : null,
+            ),
+            // Open while the backup is off too, to leave folders out before
+            // the first run.
+            ListTile(
+              leading: const Icon(Icons.folder_outlined),
+              title: Text(l.backupFolders),
+              subtitle: Text(s.excluded.isEmpty ? l.backupFoldersAll : l.backupFoldersSome(s.excluded.length)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: () =>
+                  Navigator.of(context).push(MaterialPageRoute(builder: (_) => BackupFoldersPage(backup: backup))),
             ),
             const Divider(),
             if (s.enabled) ...[

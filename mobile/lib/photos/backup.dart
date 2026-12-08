@@ -22,6 +22,11 @@ class BackupSettings {
   /// Only photos taken from then on; null backs up the whole library.
   DateTime? since;
 
+  /// The device's folders (albums on iOS) left out, by [AssetPathEntity.id].
+  /// Stored as those left out, not those kept, so a folder that shows up
+  /// later (a new camera app's) is backed up until it's turned off.
+  Set<String> excluded = {};
+
   static Future<File> _file() async => File('${(await getApplicationSupportDirectory()).path}/backup_settings.json');
 
   static Future<BackupSettings> load() async {
@@ -32,7 +37,8 @@ class BackupSettings {
         ..enabled = j['enabled'] as bool? ?? false
         ..wifiOnly = j['wifi_only'] as bool? ?? true
         ..videos = j['videos'] as bool? ?? true
-        ..since = j['since_ms'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['since_ms'] as num).toInt());
+        ..since = j['since_ms'] == null ? null : DateTime.fromMillisecondsSinceEpoch((j['since_ms'] as num).toInt())
+        ..excluded = {...?(j['excluded_folders'] as List?)?.cast<String>()};
     } on Object {
       // None saved yet.
     }
@@ -44,6 +50,7 @@ class BackupSettings {
         'wifi_only': wifiOnly,
         'videos': videos,
         'since_ms': since?.millisecondsSinceEpoch,
+        'excluded_folders': excluded.toList(),
       });
 
   static Future<void> delete() async {
@@ -290,6 +297,7 @@ class BackupRun {
       filterOption: FilterOptionGroup(orders: [const OrderOption(type: OrderOptionType.createDate, asc: false)]),
     );
     if (paths.isEmpty) return [];
+    final skip = await _inExcludedFolders();
     final all = paths.first;
     final count = await all.assetCountAsync;
     final out = <AssetEntity>[];
@@ -297,6 +305,7 @@ class BackupRun {
     for (var page = 0; page * 500 < count; page++) {
       for (final a in await all.getAssetListPaged(page: page, size: 500)) {
         seen.add(a.id);
+        if (skip.contains(a.id)) continue;
         if (settings.since != null && a.createDateTime.isBefore(settings.since!)) continue;
         if (state.done[a.id] == a.modifiedDateTime.millisecondsSinceEpoch) continue;
         out.add(a);
@@ -304,6 +313,24 @@ class BackupRun {
     }
     // Forget photos deleted from the device.
     state.done.removeWhere((id, _) => !seen.contains(id));
+    return out;
+  }
+
+  /// The photos in the folders left out. On iOS a photo can be in several
+  /// albums: one in any album left out is left out.
+  Future<Set<String>> _inExcludedFolders() async {
+    if (settings.excluded.isEmpty) return {};
+    final paths = await PhotoManager.getAssetPathList(
+      hasAll: false,
+      type: settings.videos ? RequestType.common : RequestType.image,
+    );
+    final out = <String>{};
+    for (final p in paths.where((p) => settings.excluded.contains(p.id))) {
+      final count = await p.assetCountAsync;
+      for (var page = 0; page * 500 < count; page++) {
+        out.addAll((await p.getAssetListPaged(page: page, size: 500)).map((a) => a.id));
+      }
+    }
     return out;
   }
 
