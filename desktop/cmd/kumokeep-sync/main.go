@@ -99,6 +99,8 @@ func describe(err error) string {
 	switch {
 	case errors.Is(err, api.ErrSignedOut):
 		return i18n.T("err_signed_out")
+	case errors.Is(err, secrets.ErrKeyringUnavailable):
+		return i18n.T("err_keyring_locked")
 	case errors.Is(err, errNotSignedIn):
 		return i18n.T("err_not_signed_in")
 	case errors.Is(err, errAlreadySignedIn):

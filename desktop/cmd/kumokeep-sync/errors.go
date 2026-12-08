@@ -9,6 +9,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/config"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/control"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/login"
+	"github.com/andrei-soimu/KumoKeep/desktop/internal/secrets"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/syncengine"
 )
 
@@ -27,6 +28,7 @@ var codes = []struct {
 	err  error
 }{
 	{control.CodeSignedOut, api.ErrSignedOut},
+	{control.CodeKeyringLocked, secrets.ErrKeyringUnavailable},
 	{control.CodeNotSignedIn, errNotSignedIn},
 	{control.CodeAlreadySignedIn, errAlreadySignedIn},
 	{control.CodePaused, errPaused},

@@ -65,7 +65,7 @@ func cmdLogin(ctx context.Context, args []string) error {
 	}
 
 	store := secrets.Open(e.paths, server)
-	if store.UsingFile {
+	if !store.KeyringAvailable() {
 		fmt.Fprintln(os.Stderr, i18n.T("warn_no_keyring", map[string]any{"Path": filepath.Join(e.paths.Config, "credentials")}))
 	}
 	c := api.New(server, store, "kumokeep-sync/"+version)

@@ -13,6 +13,8 @@ export function errorText(e: ErrorInfo): string {
 			return m.error_already_signed_in();
 		case 'offline':
 			return m.error_offline();
+		case 'keyring_locked':
+			return m.error_keyring_locked();
 		case 'paused':
 			return m.error_paused();
 		case 'local_missing':

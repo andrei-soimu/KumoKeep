@@ -73,6 +73,7 @@ const (
 	CodeNotSignedIn     = "not_signed_in"     //
 	CodeAlreadySignedIn = "already_signed_in" // sign out first
 	CodeOffline         = "offline"           // the server can't be reached
+	CodeKeyringLocked   = "keyring_locked"    // the sign-in is in a keyring that isn't unlocked yet
 	CodePaused          = "paused"            //
 	CodeLocalMissing    = "local_missing"     // pair: local folder gone (unmounted?)
 	CodeRemoteMissing   = "remote_missing"    // pair: server folder gone
@@ -116,7 +117,7 @@ type Status struct {
 	Login        *Login     `json:"login,omitempty"`
 	LastPass     time.Time  `json:"last_pass,omitzero"` // last pass that reached the server
 	Pairs        []Pair     `json:"pairs"`
-	Activity     []Activity `json:"activity"` // newest first
+	Activity     []Activity `json:"activity"`        // newest first
 	Vault        *Vault     `json:"vault,omitempty"` // while signed in
 }
 

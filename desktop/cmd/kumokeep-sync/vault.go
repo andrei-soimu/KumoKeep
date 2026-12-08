@@ -10,6 +10,7 @@ import (
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/api"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/config"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/control"
+	"github.com/andrei-soimu/KumoKeep/desktop/internal/secrets"
 	"github.com/andrei-soimu/KumoKeep/desktop/internal/vault"
 )
 
@@ -49,7 +50,7 @@ func vaultError(err error) error {
 		return errVaultNotAllowed
 	case api.IsCode(err, "not_found"):
 		return errVaultNoAccount
-	case errors.Is(err, api.ErrSignedOut), errors.As(err, &ae), errors.Is(err, context.Canceled):
+	case errors.Is(err, api.ErrSignedOut), errors.Is(err, secrets.ErrKeyringUnavailable), errors.As(err, &ae), errors.Is(err, context.Canceled):
 		return err
 	}
 	var ce *control.Error
@@ -160,8 +161,11 @@ func (d *daemon) vaultLoop(ctx context.Context) {
 		}
 		wait := backupCheck
 		if due(store) {
-			if _, err := d.backupNow(ctx, eng.API); errors.Is(err, errVaultNotAllowed) || errors.Is(err, errVaultNoAccount) {
+			switch _, err := d.backupNow(ctx, eng.API); {
+			case errors.Is(err, errVaultNotAllowed), errors.Is(err, errVaultNoAccount):
 				wait = backupNotAllowedRetry
+			case errors.Is(err, secrets.ErrKeyringUnavailable):
+				wait = time.Minute // until the desktop unlocks it
 			}
 		}
 		select {

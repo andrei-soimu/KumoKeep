@@ -35,6 +35,8 @@ const (
 	debounce = 2 * time.Second
 	// offlineRetry: the server couldn't be reached.
 	offlineRetry = 30 * time.Second
+	// keyringRetry: the keyring isn't unlocked yet (just after login).
+	keyringRetry = 5 * time.Second
 	// broadcastEvery limits status events while a pass makes many changes.
 	broadcastEvery = 250 * time.Millisecond
 	// keepActivity is how many recent changes the status lists.
@@ -118,8 +120,8 @@ type daemon struct {
 	cfg          *config.Config
 	eng          *syncengine.Engine // nil while signed out
 	engChanged   chan struct{}      // closed when eng changes
-	tokensInFile bool
-	revoked      bool // the server signed this device out
+	store        *secrets.Store     // the engine's tokens
+	revoked      bool               // the server signed this device out
 	syncing      bool
 	cancelPass   context.CancelFunc
 	offline      *control.Error
@@ -196,7 +198,7 @@ func (d *daemon) startEngine(ctx context.Context) error {
 	eng := &syncengine.Engine{API: c, DB: d.db, Config: cfg, Host: d.host, Log: d.log, Workers: 4, OnOp: d.onOp}
 	d.mu.Lock()
 	d.setEngine(eng)
-	d.tokensInFile = store.UsingFile
+	d.store = store
 	d.mu.Unlock()
 	return nil
 }
@@ -250,6 +252,8 @@ func (d *daemon) loop(ctx context.Context) error {
 
 		switch again, err := d.pass(ctx); {
 		case errors.Is(err, api.ErrSignedOut):
+		case errors.Is(err, secrets.ErrKeyringUnavailable):
+			retry.Reset(keyringRetry)
 		case err != nil:
 			retry.Reset(offlineRetry)
 		case again:
@@ -306,6 +310,10 @@ func (d *daemon) pass(ctx context.Context) (bool, error) {
 		d.log.Error("this device was signed out (revoked on the Devices page, or unused for 30 days); waiting for a new sign-in")
 		d.setEngine(nil)
 		d.revoked = true
+	case errors.Is(err, secrets.ErrKeyringUnavailable):
+		// Usually right after login, before the desktop has unlocked it.
+		d.log.Info("waiting for the system keyring", "err", err)
+		d.offline = &control.Error{Code: control.CodeKeyringLocked, Message: err.Error()}
 	case pctx.Err() != nil && ctx.Err() == nil:
 		// Stopped for a change (pause, removed pair, sign-out): whoever
 		// waited gets the next pass.
@@ -366,7 +374,7 @@ func (d *daemon) status(ctx context.Context) (control.Status, error) {
 	cfg := d.cfg
 	st := control.Status{
 		Version: version, Server: cfg.Server, DeviceName: cfg.DeviceName,
-		TokensInFile: d.tokensInFile && d.eng != nil, LastPass: d.lastPass,
+		TokensInFile: d.eng != nil && d.store.UsingFile(), LastPass: d.lastPass,
 		Activity: make([]control.Activity, 0, len(d.activity)),
 	}
 	for i := len(d.activity) - 1; i >= 0; i-- {

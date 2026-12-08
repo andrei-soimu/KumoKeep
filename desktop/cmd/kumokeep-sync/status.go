@@ -98,7 +98,7 @@ func localStatus(ctx context.Context, e *env) (control.Status, error) {
 		st.State = control.StatePaused
 	}
 	if e.cfg.Server != "" {
-		st.TokensInFile = secrets.Open(e.paths, e.cfg.Server).UsingFile
+		st.TokensInFile = secrets.Open(e.paths, e.cfg.Server).UsingFile()
 	}
 	if len(e.cfg.Pairs) == 0 {
 		return st, nil

@@ -49,6 +49,8 @@
 			case 'paused':
 				return { cls: 'paused', icon: 'pause' as const, text: m.state_paused() };
 			case 'offline':
+				if (status.error?.code === 'keyring_locked')
+					return { cls: 'warn', icon: 'lock' as const, text: m.state_keyring_locked() };
 				return { cls: 'warn', icon: 'alert' as const, text: m.state_offline() };
 		}
 		if (needsLook(status)) return { cls: 'warn', icon: 'alert' as const, text: m.state_attention() };
@@ -110,7 +112,9 @@
 				{#if actionError}
 					<p class="error" role="alert">{actionError}</p>
 				{/if}
-				{#if status.state === 'offline'}
+				{#if status.state === 'offline' && status.error?.code === 'keyring_locked'}
+					<p class="notice warn"><Icon name="lock" size={16} />{m.error_keyring_locked()}</p>
+				{:else if status.state === 'offline'}
 					<p class="notice warn">
 						<Icon name="alert" size={16} />
 						<span>
