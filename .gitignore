@@ -5,6 +5,11 @@
 /server/bin/
 /desktop/bin/
 
+# makepkg output in the AUR package folders
+/desktop/packaging/aur/*/src/
+/desktop/packaging/aur/*/pkg/
+/desktop/packaging/aur/*/*.tar.*
+
 # Web build embedded into the server (keep the placeholder for go:embed)
 /server/internal/web/dist/*
 !/server/internal/web/dist/.placeholder
