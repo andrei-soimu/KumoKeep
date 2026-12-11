@@ -1,0 +1,1 @@
+Photo backup now runs in the background again, so new photos are uploaded without opening the app. Before, each background run stopped with an error.

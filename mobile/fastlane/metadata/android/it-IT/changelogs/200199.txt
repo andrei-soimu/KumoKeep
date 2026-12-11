@@ -1,0 +1,1 @@
+Il backup delle foto ora funziona di nuovo in background: le foto nuove vengono caricate senza aprire l'app. Prima ogni backup in background si fermava con un errore.
