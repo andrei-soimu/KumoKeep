@@ -1,7 +1,7 @@
 name: kumokeep
 description: "KumoKeep for Android and iOS: your files on your own server."
 publish_to: 'none'
-version: 0.2.1+200199 # scripts/mobile-version.sh; release.yml checks it matches the tag
+version: 0.2.2+200299 # scripts/mobile-version.sh; release.yml checks it matches the tag
 
 environment:
   sdk: ^3.14.2

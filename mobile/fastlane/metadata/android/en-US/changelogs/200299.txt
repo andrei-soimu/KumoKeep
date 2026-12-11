@@ -1,0 +1,1 @@
+No changes to the app itself: this release brings security updates to the KumoKeep server and desktop app.
