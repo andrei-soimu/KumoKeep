@@ -48,7 +48,7 @@ Future<void> _backgroundRun(void Function(BackupRun) started) async {
   final api = ApiClient(Uri.parse(server), userAgent: device.userAgent)..tokens = tokens;
   store.attach(api, onSignedOut: () {});
   try {
-    final run = BackupRun(api, settings, deadline: DateTime.now().add(const Duration(minutes: 8)));
+    final run = BackupRun(api, settings, deadline: DateTime.now().add(const Duration(minutes: 8)), inBackground: true);
     lock.status = () => run.progress.toMap();
     started(run);
     final r = await run.run();
@@ -89,6 +89,10 @@ class BackupController extends ChangeNotifier {
     last = (await BackupState.load()).last;
     loaded = true;
     _notify();
+    // Puts the background task back if it was lost (it's kept as it is
+    // otherwise): until now it was only set up when the backup was turned
+    // on or its Wi-Fi setting changed.
+    await _schedule();
     await _watchBackground();
     unawaited(runNow());
   }

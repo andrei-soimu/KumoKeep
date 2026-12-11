@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart' show PlatformException;
 import 'package:path_provider/path_provider.dart';
 import 'package:photo_manager/photo_manager.dart';
 
@@ -173,12 +174,15 @@ const backupPermission = PermissionRequestOption(
 /// It stops at [deadline] (Android gives background work about ten
 /// minutes) or when [stop] is called, and carries on next time.
 class BackupRun {
-  BackupRun(this.api, this.settings, {this.deadline, this.onProgress});
+  BackupRun(this.api, this.settings, {this.deadline, this.onProgress, this.inBackground = false});
 
   final ApiClient api;
   final BackupSettings settings;
   final DateTime? deadline;
   final void Function(BackupProgress)? onProgress;
+
+  /// Run by WorkManager, with no screen of the app open.
+  final bool inBackground;
 
   late final PhotosApi _photos = PhotosApi(api);
   final Map<String, String> _folders = {}; // "2026-11" → folder id
@@ -225,10 +229,15 @@ class BackupRun {
   }
 
   Future<void> _run(BackupState state, BackupResult r) async {
-    final perm = await PhotoManager.getPermissionState(requestOption: backupPermission);
-    if (!perm.hasAccess) {
-      r.stop = BackupStop.noPermission;
-      return;
+    // photo_manager asks Android about access through the app's screen, and
+    // throws without one: in the background, listing the photos is what
+    // fails if access was taken away.
+    if (!inBackground) {
+      final perm = await PhotoManager.getPermissionState(requestOption: backupPermission);
+      if (!perm.hasAccess) {
+        r.stop = BackupStop.noPermission;
+        return;
+      }
     }
     if (settings.wifiOnly) {
       final c = await Connectivity().checkConnectivity();
@@ -238,7 +247,14 @@ class BackupRun {
       }
     }
 
-    final todo = await _pending(state);
+    final List<AssetEntity> todo;
+    try {
+      todo = await _pending(state);
+    } on PlatformException catch (e) {
+      if (!inBackground || !'$e'.contains('Permission') && !'$e'.contains('SecurityException')) rethrow;
+      r.stop = BackupStop.noPermission;
+      return;
+    }
     r.remaining = todo.length;
     _report(0, todo.length);
     var done = 0;
