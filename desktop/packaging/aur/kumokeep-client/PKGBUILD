@@ -7,7 +7,7 @@
 
 pkgbase=kumokeep-client
 pkgname=(kumokeep-sync kumokeep-desktop)
-pkgver=0.2.0
+pkgver=0.2.2
 pkgrel=1
 pkgdesc='KumoKeep Linux client: two-way folder sync with a KumoKeep server'
 arch=(x86_64 aarch64)
@@ -15,7 +15,7 @@ url='https://github.com/andrei-soimu/KumoKeep'
 license=(AGPL-3.0-only)
 makedepends=(go nodejs npm gtk4 webkitgtk-6.0)
 source=("$pkgbase-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
-sha256sums=('0cb3aff76a606f44f80eed13f5de0f19b83eb5adf40950d9f23d60d3ac3f8308')
+sha256sums=('d9df6fe56d01fb8e1627c7109e812f7d3a4589c8082f3f83bae7c48c9db7b2b1')
 
 _src=KumoKeep-$pkgver
 

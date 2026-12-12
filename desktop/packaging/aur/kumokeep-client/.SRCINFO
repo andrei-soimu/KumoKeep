@@ -1,6 +1,6 @@
 pkgbase = kumokeep-client
 	pkgdesc = KumoKeep Linux client: two-way folder sync with a KumoKeep server
-	pkgver = 0.2.0
+	pkgver = 0.2.2
 	pkgrel = 1
 	url = https://github.com/andrei-soimu/KumoKeep
 	arch = x86_64
@@ -11,8 +11,8 @@ pkgbase = kumokeep-client
 	makedepends = npm
 	makedepends = gtk4
 	makedepends = webkitgtk-6.0
-	source = kumokeep-client-0.2.0.tar.gz::https://github.com/andrei-soimu/KumoKeep/archive/refs/tags/v0.2.0.tar.gz
-	sha256sums = 0cb3aff76a606f44f80eed13f5de0f19b83eb5adf40950d9f23d60d3ac3f8308
+	source = kumokeep-client-0.2.2.tar.gz::https://github.com/andrei-soimu/KumoKeep/archive/refs/tags/v0.2.2.tar.gz
+	sha256sums = d9df6fe56d01fb8e1627c7109e812f7d3a4589c8082f3f83bae7c48c9db7b2b1
 
 pkgname = kumokeep-sync
 	pkgdesc = KumoKeep sync daemon and CLI: two-way folder sync with a KumoKeep server
@@ -24,7 +24,7 @@ pkgname = kumokeep-sync
 
 pkgname = kumokeep-desktop
 	pkgdesc = KumoKeep tray icon and window for the sync client
-	depends = kumokeep-sync=0.2.0
+	depends = kumokeep-sync=0.2.2
 	depends = gtk4
 	depends = webkitgtk-6.0
 	depends = libsoup3
